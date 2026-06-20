@@ -1,0 +1,304 @@
+---
+title: "Roadmap"
+subtitle: "How to Navigate the Advanced Machine Learning II E-Book"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: show
+---
+
+## Purpose of this roadmap
+
+This roadmap is designed for **MATH 7339 Machine Learning and Statistical Learning Theory II**.  The course is the second machine learning theory course for students in the MS Applied Mathematics program.  The emphasis is on mathematical structure, statistical reasoning, computational implementation, and responsible use of AI tools.
+
+The central question of the book is:
+
+$$
+\text{How do we design, analyze, compute, and evaluate modern learning models beyond first-course ML?}
+$$
+
+A unifying formulation is the regularized empirical-risk problem
+
+$$
+\widehat f
+\in
+\arg\min_{f\in\mathcal F}
+\left\{
+\frac{1}{n}\sum_{i=1}^n L\bigl(y_i,f(x_i)\bigr)
++ \lambda\,\Omega(f)
+\right\},
+$$
+
+where $\mathcal F$ is the model class, $L$ is the loss, $\Omega$ measures complexity, and $\lambda$ controls the bias--variance and flexibility--stability tradeoff.  Each part of the book studies this problem from a different viewpoint: statistical, geometric, Bayesian, computational, kernel-based, latent-variable, topological, causal, or project-driven.
+
+::: {.callout-note}
+## Scope decision
+
+This book intentionally does **not** include time-series forecasting, ARIMA, sequence models, RNNs, transformers, BERT, or NLP.  Those topics should belong to a separate e-book on **time series, sequence data, and language AI**.
+:::
+
+## Interactive roadmap
+
+The following interactive timeline gives a compact view of the intellectual progression of the book.
+
+<div id="roadmap-timeline" class="ml2-interactive"></div>
+
+<script>
+ML2.onReady(function() {
+  const topics = [
+    "Learning foundations",
+    "Bias-variance",
+    "Complexity",
+    "OLS diagnostics",
+    "GLMs",
+    "Poisson models",
+    "Splines",
+    "GAMs",
+    "Kernel smoothing",
+    "Bayesian thinking",
+    "Bayesian regression",
+    "Monte Carlo",
+    "MCMC",
+    "RKHS",
+    "Kernel methods",
+    "Gaussian processes",
+    "PCA/LDA/SVD",
+    "PPCA/FA/ICA",
+    "Kernel PCA",
+    "TDA",
+    "Graphical models",
+    "MDP/RL",
+    "Causal/A-B testing",
+    "Project studio"
+  ];
+  const parts = [
+    "Foundations", "Foundations", "Foundations",
+    "GLM/GAM", "GLM/GAM", "GLM/GAM", "GLM/GAM", "GLM/GAM", "GLM/GAM",
+    "Bayesian", "Bayesian", "Bayesian", "Bayesian",
+    "Kernels/GP", "Kernels/GP", "Kernels/GP",
+    "Latent variables", "Latent variables", "Latent variables",
+    "Modern extensions", "Modern extensions", "Modern extensions", "Modern extensions",
+    "Project"
+  ];
+  const chapters = Array.from({length: 24}, (_, i) => i + 1);
+  const y = parts.map(function(p) {
+    return {
+      "Foundations": 6,
+      "GLM/GAM": 5,
+      "Bayesian": 4,
+      "Kernels/GP": 3,
+      "Latent variables": 2,
+      "Modern extensions": 1,
+      "Project": 0
+    }[p];
+  });
+  ML2.safePlot("roadmap-timeline", [{
+    x: chapters,
+    y: y,
+    text: topics,
+    customdata: parts,
+    mode: "markers+text",
+    type: "scatter",
+    textposition: "top center",
+    marker: { size: 13 },
+    hovertemplate: "Chapter %{x}<br>%{text}<br>Part: %{customdata}<extra></extra>"
+  }], {
+    title: "Course roadmap by chapter",
+    margin: { t: 60, r: 20, b: 70, l: 80 },
+    xaxis: { title: "Chapter", dtick: 1, range: [0.5, 24.5] },
+    yaxis: {
+      title: "Book part",
+      tickvals: [0,1,2,3,4,5,6],
+      ticktext: ["Project", "Modern", "Latent", "Kernels/GP", "Bayesian", "GLM/GAM", "Foundations"],
+      range: [-0.7, 6.7]
+    }
+  });
+});
+</script>
+
+## Big picture
+
+The book has six conceptual layers.
+
+| Layer | Main question | Chapters |
+|---|---|---:|
+| Statistical learning foundations | What is learning, and why does generalization fail or succeed? | 1--3 |
+| Flexible regression and generalized models | How do we model nonlinear, non-Gaussian, and interpretable structure? | 4--9 |
+| Bayesian computation | How do we represent uncertainty and compute posterior quantities? | 10--13 |
+| Kernels and Gaussian processes | How do inner products, Hilbert spaces, and covariance functions create nonlinear models? | 14--16 |
+| Latent and geometric representation | How do we discover low-dimensional structure in high-dimensional data? | 17--20 |
+| Modern extensions and capstone | How do structured probability, decisions, causal inference, and projects complete the advanced ML workflow? | 21--24 |
+
+## Chapter-by-chapter roadmap
+
+| Ch. | Chapter | Core mathematical object | Main computational skill | Lab |
+|---:|---|---|---|---|
+| 1 | [What Is Advanced Statistical Learning?](chapters/chapter-01-advanced-statistical-learning.qmd) | Distribution $P_{X,Y}$, loss $L$, risk $R(f)$ | Simulate train/test risk | [Lab 01](labs/lab-01-advanced-statistical-learning.ipynb) |
+| 2 | [Bias, Variance, and the Curse of Dimensionality](chapters/chapter-02-bias-variance-curse-dimensionality.qmd) | Bias--variance decomposition | Simulate model flexibility and dimension | [Lab 02](labs/lab-02-bias-variance-curse-dimensionality.ipynb) |
+| 3 | [Model Complexity, Generalization, and Degrees of Freedom](chapters/chapter-03-model-complexity-generalization.qmd) | Hat matrices, effective df, VC dimension | Compare CV, AIC, BIC, GCV | [Lab 03](labs/lab-03-model-complexity-generalization.ipynb) |
+| 4 | [OLS Revisited: Assumptions, Likelihood, and Diagnostics](chapters/chapter-04-ols-assumptions-diagnostics.qmd) | Projection, likelihood, residuals | Diagnose and repair regression models | [Lab 04](labs/lab-04-ols-assumptions-diagnostics.ipynb) |
+| 5 | [Exponential Families and Generalized Linear Models](chapters/chapter-05-exponential-families-glms.qmd) | Exponential family, link function, score | Fit GLMs by MLE and IRLS | [Lab 05](labs/lab-05-exponential-families-glms.ipynb) |
+| 6 | [Count Models and Poisson Regression](chapters/chapter-06-poisson-count-models.qmd) | Poisson log likelihood and offset | Model counts, rates, and overdispersion | [Lab 06](labs/lab-06-poisson-count-models.ipynb) |
+| 7 | [Basis Expansions, Splines, and Regularization](chapters/chapter-07-splines-regularization.qmd) | Spline bases and roughness penalties | Fit regression and smoothing splines | [Lab 07](labs/lab-07-splines-regularization.ipynb) |
+| 8 | [Generalized Additive Models](chapters/chapter-08-generalized-additive-models.qmd) | Additive smooth components $f_j(x_j)$ | Implement backfitting and spline GAMs | [Lab 08](labs/lab-08-generalized-additive-models.ipynb) |
+| 9 | [Kernel Smoothing and Local Polynomial Regression](chapters/chapter-09-kernel-smoothing-local-regression.qmd) | Local weights and bandwidth | Build Nadaraya--Watson and local linear smoothers | [Lab 09](labs/lab-09-kernel-smoothing-local-regression.ipynb) |
+| 10 | [Bayesian Thinking for Machine Learning](chapters/chapter-10-bayesian-thinking.qmd) | Prior, likelihood, posterior, evidence | Bayesian updating and Bayes classification | [Lab 10](labs/lab-10-bayesian-thinking.ipynb) |
+| 11 | [Bayesian Regression, Regularization, and Model Selection](chapters/chapter-11-bayesian-regression-model-selection.qmd) | Posterior predictive distribution | Bayesian regression and Laplace approximation | [Lab 11](labs/lab-11-bayesian-regression-model-selection.ipynb) |
+| 12 | [Monte Carlo Methods](chapters/chapter-12-monte-carlo-methods.qmd) | Expectation as integral | Rejection and importance sampling | [Lab 12](labs/lab-12-monte-carlo-methods.ipynb) |
+| 13 | [Markov Chain Monte Carlo](chapters/chapter-13-markov-chain-monte-carlo.qmd) | Stationary distribution and detailed balance | Metropolis--Hastings and Gibbs sampling | [Lab 13](labs/lab-13-markov-chain-monte-carlo.ipynb) |
+| 14 | [Reproducing Kernel Hilbert Spaces](chapters/chapter-14-rkhs.qmd) | Positive-definite kernels and RKHS norm | Check Gram matrices and kernel sections | [Lab 14](labs/lab-14-rkhs.ipynb) |
+| 15 | [Kernel Methods for Regression and Classification](chapters/chapter-15-kernel-methods-regression-classification.qmd) | Dual representation and Gram matrix $K$ | Kernel ridge and kernel classifiers | [Lab 15](labs/lab-15-kernel-methods-regression-classification.ipynb) |
+| 16 | [Gaussian Processes](chapters/chapter-16-gaussian-processes.qmd) | GP prior/posterior and covariance kernel | GP regression and uncertainty bands | [Lab 16](labs/lab-16-gaussian-processes.ipynb) |
+| 17 | [Linear Dimension Reduction: PCA, LDA, and SVD](chapters/chapter-17-pca-lda-svd.qmd) | SVD, covariance eigenvectors, scatter matrices | PCA and supervised LDA projections | [Lab 17](labs/lab-17-pca-lda-svd.ipynb) |
+| 18 | [Probabilistic PCA, Factor Analysis, and ICA](chapters/chapter-18-ppca-factor-analysis-ica.qmd) | Latent variable model $x=\mu+Wz+\varepsilon$ | PPCA, factor analysis, ICA | [Lab 18](labs/lab-18-ppca-factor-analysis-ica.ipynb) |
+| 19 | [Kernel PCA and Nonlinear Manifold Learning](chapters/chapter-19-kernel-pca-manifold-learning.qmd) | Centered kernel matrix and graph distances | Kernel PCA, MDS, ISOMAP | [Lab 19](labs/lab-19-kernel-pca-manifold-learning.ipynb) |
+| 20 | [Topological Data Analysis for Machine Learning](chapters/chapter-20-topological-data-analysis.qmd) | Simplicial complex, homology, persistence | Compute barcodes and TDA features | [Lab 20](labs/lab-20-topological-data-analysis.ipynb) |
+| 21 | [Graphical Models and Structured Probabilistic Learning](chapters/chapter-21-graphical-models.qmd) | Factorization and conditional independence | Variable elimination and message passing | [Lab 21](labs/lab-21-graphical-models.ipynb) |
+| 22 | [Markov Decision Processes and Reinforcement Learning Foundations](chapters/chapter-22-mdp-rl-foundations.qmd) | Bellman equations | Value iteration and Q-learning | [Lab 22](labs/lab-22-mdp-rl-foundations.ipynb) |
+| 23 | [Causal Inference, A/B Testing, and ML Evaluation](chapters/chapter-23-causal-inference-ab-testing.qmd) | Potential outcomes and treatment effects | A/B testing, IPW, AIPW | [Lab 23](labs/lab-23-causal-inference-ab-testing.ipynb) |
+| 24 | [Capstone: Advanced ML Project Studio](chapters/chapter-24-project-studio.qmd) | Project-level risk, baselines, ablations | Reproducible advanced ML report | [Lab 24](labs/lab-24-project-studio.ipynb) |
+
+## Suggested 14-week semester plan
+
+This pacing assumes one midterm presentation week and one final presentation week.  The book has more material than can be covered line-by-line, so each week should combine lecture, interactive examples, Python labs, and selected reading.
+
+| Week | Chapters | Lecture focus | Lab / deliverable |
+|---:|---|---|---|
+| 1 | 1--2 | Learning framework, expected risk, bias--variance, curse of dimensionality | Lab 01 or Lab 02 |
+| 2 | 3 | Generalization, degrees of freedom, VC dimension, model selection | Lab 03 |
+| 3 | 4--5 | OLS diagnostics, exponential families, GLM construction | Lab 04 or Lab 05 |
+| 4 | 6--7 | Poisson regression, splines, regularization | Lab 06 or Lab 07 |
+| 5 | 8--9 | GAMs, backfitting, kernel smoothing, local regression | Lab 08 or Lab 09 |
+| 6 | 10--11 | Bayesian thinking, Bayesian regression, model evidence | Lab 10 or Lab 11 |
+| 7 | 12--13 | Monte Carlo, MCMC, Metropolis--Hastings, Gibbs sampling | Lab 12 or Lab 13 |
+| 8 | 1--13 | Midterm project proposal or paper presentation | Midterm presentation |
+| 9 | 14--16 | RKHS, kernel methods, Gaussian processes | Lab 14, 15, or 16 |
+| 10 | 17--19 | PCA, LDA, PPCA, FA, ICA, kernel PCA, manifold learning | Lab 17, 18, or 19 |
+| 11 | 20 | Topological data analysis and persistent homology | Lab 20 |
+| 12 | 21--22 | Graphical models, MDPs, RL foundations | Lab 21 or Lab 22 |
+| 13 | 23--24 | Causal inference, A/B testing, capstone workflow | Lab 23 or project draft |
+| 14 | 24 | Final project presentations | Final report and reproducible notebook |
+
+## Dependency map
+
+The chapters are designed to be modular, but the following dependencies help students plan their reading.
+
+| Later topic | Most important prerequisites |
+|---|---|
+| GLMs | Chapters 1, 3, 4 |
+| Splines and GAMs | Chapters 2, 3, 4 |
+| Bayesian regression | Chapters 4, 10 |
+| MCMC | Chapters 10, 12 |
+| RKHS and kernel methods | Chapters 3, 7, 14 |
+| Gaussian processes | Chapters 10, 11, 14, 15 |
+| PPCA and factor analysis | Chapters 10, 17 |
+| Kernel PCA | Chapters 14, 15, 17 |
+| TDA | Chapters 2, 17, 19 |
+| Graphical models | Chapters 10, 12, 13 |
+| MDP/RL | Chapter 13 and basic probability |
+| Causal inference | Chapters 1, 4, 10 |
+| Capstone project | Any coherent subset of Chapters 1--23 |
+
+## Python lab workflow
+
+Each chapter has a Python lab notebook in the `labs/` folder.  Students can use the local file or open it in Google Colab after the repository has been pushed to GitHub.
+
+Repository:
+
+```text
+https://github.com/wanghemath/Book-MachineLearning2Adv
+```
+
+Colab link pattern:
+
+```text
+https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/<notebook-name>.ipynb
+```
+
+For the complete list, see [Python Labs](labs/labs-summary.qmd).
+
+## AI-assisted learning plan
+
+Students should use AI as a study assistant, not as a substitute for mathematical reasoning.  A useful routine is:
+
+1. **Ask for interpretation.**  Explain the meaning of a theorem, estimator, or algorithm.
+2. **Ask for derivation checking.**  Verify each algebraic step, especially dimensions of matrices and assumptions.
+3. **Ask for examples and counterexamples.**  Test whether a condition is necessary.
+4. **Ask for code review.**  Check whether the simulation matches the mathematical model.
+5. **Write the final explanation independently.**  The submitted solution should reflect the student's own reasoning.
+
+::: {.callout-warning}
+## AI verification rule
+
+For any AI-generated answer, students should verify at least one of the following before using it in a lab or project:
+
+- the mathematical assumptions,
+- the dimensions of all vectors and matrices,
+- the statistical interpretation of the estimator,
+- the train/validation/test separation,
+- the numerical stability of the computation,
+- the source and meaning of the evaluation metric.
+:::
+
+## Project milestones
+
+| Stage | Timing | Output |
+|---|---|---|
+| Topic exploration | Weeks 1--4 | One-paragraph project idea and dataset candidate |
+| Proposal | Week 8 | Problem statement, baseline, advanced method, evaluation plan |
+| Reproducibility checkpoint | Week 10 | Working notebook with data split and baseline |
+| Technical checkpoint | Week 12 | Advanced method, diagnostics, and ablation plan |
+| Final presentation | Week 14 | 10--12 minute presentation |
+| Final report | End of course | Reproducible notebook and written report |
+
+## Recommended project types
+
+Students may choose one of the following project styles.
+
+| Project type | Possible chapters | Typical deliverable |
+|---|---:|---|
+| Bayesian modeling project | 10--13 | Posterior inference, uncertainty, diagnostics |
+| Kernel or GP project | 14--16 | Kernel model comparison and uncertainty bands |
+| Representation-learning project | 17--19 | PCA/kernel PCA/latent-variable embedding plus downstream task |
+| TDA project | 20 | Persistence features and ML evaluation |
+| Graphical-model project | 21 | Factorization, inference, or message passing |
+| RL foundations project | 22 | Small MDP, value iteration, Q-learning comparison |
+| Causal/A-B testing project | 23 | Treatment-effect estimation and sensitivity analysis |
+| Paper-reading project | Any chapter | Reproduction, critique, and extension |
+
+## Build and preview
+
+From the project root:
+
+```bash
+quarto preview
+```
+
+For a clean rebuild:
+
+```bash
+rm -rf _book .quarto
+quarto render --no-cache
+quarto preview --no-cache
+```
+
+If the project is stored in a synced cloud folder and Quarto has trouble renaming files during render, copy the project to a local folder such as `~/Projects/Book-MachineLearning2Adv/` and build there.
+
+## Student navigation checklist
+
+Before each chapter, students should ask:
+
+- What is the model class $\mathcal F$?
+- What is the loss function $L$?
+- What assumptions are being made about the data-generating process?
+- What controls model complexity?
+- What does the algorithm compute?
+- What diagnostic plot or numerical check can reveal failure?
+- What should be compared against a baseline?
+
+After each chapter, students should be able to explain:
+
+$$
+\text{model} \quad + \quad \text{assumptions} \quad + \quad \text{estimation} \quad + \quad \text{diagnostics} \quad + \quad \text{generalization}.
+$$

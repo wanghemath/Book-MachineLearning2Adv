@@ -1,0 +1,978 @@
+---
+title: "Chapter 13. Markov Chain Monte Carlo"
+---
+
+::: {.hero-box}
+**Part:** Bayesian and Probabilistic Machine Learning  
+**Chapter goal:** Markov Chain Monte Carlo constructs a Markov chain whose stationary distribution is the target distribution. After the chain has mixed, long-run averages of the chain approximate expectations under the target. This chapter connects Markov chains, detailed balance, Metropolis-Hastings, Gibbs sampling, and practical diagnostics.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain why ordinary Monte Carlo may fail when direct sampling from $p(x)$ is difficult.
+2. Define Markov chains, transition kernels, stationary distributions, irreducibility, aperiodicity, recurrence, and reversibility.
+3. State the Markov chain ergodic theorem and use it to justify MCMC averages.
+4. Construct a Markov chain whose stationary distribution is a desired target distribution $\pi$.
+5. Derive the Metropolis and Metropolis-Hastings acceptance probabilities.
+6. Explain why normalizing constants cancel in Metropolis-Hastings.
+7. Implement random-walk Metropolis-Hastings for a continuous target density.
+8. Derive and implement Gibbs sampling from full conditional distributions.
+9. Diagnose MCMC output using trace plots, autocorrelation, effective sample size, acceptance rate, and multiple chains.
+10. Use AI tools responsibly to debug MCMC code, test detailed balance, and interpret diagnostics without confusing approximate samples with independent samples.
+
+::: {.note}
+Your MCMC lecture notes emphasize the central strategy: construct an irreducible, aperiodic Markov chain whose stationary distribution equals the target distribution, run the chain long enough, and use the resulting dependent samples to estimate posterior means, variances, and other quantities. The notes also focus on Metropolis-Hastings and Gibbs sampling as the main algorithms. This chapter develops those ideas into a complete theory-computation workflow.
+:::
+
+## 13.1 Why MCMC is needed after Monte Carlo
+
+In Chapter 12, ordinary Monte Carlo approximated
+$$
+E_p[h(X)] = \int h(x)p(x)\,dx
+$$
+using iid samples
+$$
+X_1,\ldots,X_N \overset{\mathrm{iid}}{\sim} p.
+$$
+The estimator was
+$$
+\hat\mu_N = \frac1N\sum_{i=1}^N h(X_i).
+$$
+This works well when we can sample directly from $p$.
+
+In Bayesian machine learning, the target distribution is often a posterior
+$$
+p(\theta\mid \mathcal D)
+= \frac{p(\mathcal D\mid \theta)p(\theta)}{p(\mathcal D)}.
+$$
+The denominator
+$$
+p(\mathcal D) = \int p(\mathcal D\mid \theta)p(\theta)\,d\theta
+$$
+is usually intractable. Even if we can evaluate the unnormalized posterior
+$$
+\tilde p(\theta)=p(\mathcal D\mid \theta)p(\theta),
+$$
+we may not know the normalizing constant.
+
+MCMC solves this by generating a dependent sequence
+$$
+\theta_0,\theta_1,\theta_2,\ldots
+$$
+whose long-run distribution is the posterior. Then we approximate posterior expectations by
+$$
+E[h(\theta)\mid \mathcal D]
+\approx
+\frac1N\sum_{t=B+1}^{B+N} h(\theta_t),
+$$
+where $B$ is a burn-in or warm-up period.
+
+::: {.theory-box}
+**MCMC principle.** Instead of drawing iid samples directly from $\pi$, construct a Markov chain
+$$
+X_0,X_1,X_2,\ldots
+$$
+with stationary distribution $\pi$. If the chain is ergodic and has mixed, then long-run averages of the dependent samples approximate expectations under $\pi$.
+:::
+
+This is a compromise. We give up independence, but we gain the ability to sample from distributions that are known only up to proportionality.
+
+## 13.2 Markov chains and transition kernels
+
+A discrete-time Markov chain is a sequence of random variables
+$$
+X_0,X_1,X_2,\ldots
+$$
+satisfying the Markov property
+$$
+P(X_{t+1}\in A\mid X_t,X_{t-1},\ldots,X_0)
+=
+P(X_{t+1}\in A\mid X_t).
+$$
+The future depends on the past only through the present state.
+
+For a finite state space
+$$
+\Omega=\{1,2,\ldots,K\},
+$$
+the transition probabilities are stored in a matrix
+$$
+P=(p_{ij}),
+\qquad
+p_{ij}=P(X_{t+1}=j\mid X_t=i).
+$$
+Each row of $P$ sums to $1$:
+$$
+\sum_{j=1}^K p_{ij}=1.
+$$
+If $\mu_t$ is the row vector distribution of $X_t$, then
+$$
+\mu_{t+1}=\mu_tP.
+$$
+Therefore
+$$
+\mu_t=\mu_0P^t.
+$$
+
+For continuous state spaces, the transition matrix becomes a transition kernel
+$$
+K(x,A)=P(X_{t+1}\in A\mid X_t=x).
+$$
+If the kernel has a density, we write
+$$
+K(x,dx') = k(x'\mid x)\,dx'.
+$$
+
+## 13.3 Stationary distributions
+
+A distribution $\pi$ is stationary for a Markov chain if one step of the chain leaves it unchanged:
+$$
+\pi P=\pi
+$$
+for a finite chain, or
+$$
+\int \pi(dx)K(x,A)=\pi(A)
+$$
+for a general state space.
+
+If $X_t\sim \pi$, then $X_{t+1}\sim \pi$. Stationarity does not say that consecutive samples are independent. It only says that the marginal distribution remains the same over time.
+
+::: {.theory-box}
+**Stationary distribution.** A distribution $\pi$ is stationary for a transition kernel $K$ if
+$$
+X_t\sim \pi \quad \Longrightarrow \quad X_{t+1}\sim \pi.
+$$
+Equivalently,
+$$
+\pi K=\pi.
+$$
+:::
+
+MCMC designs $K$ so that the chosen $\pi$ is stationary.
+
+## 13.4 Ergodicity and the MCMC average
+
+Stationarity alone is not enough. A chain could have the right stationary distribution but fail to reach it from many starting points. In practice we need conditions such as:
+
+- **irreducibility:** every relevant region can eventually be reached;
+- **aperiodicity:** the chain is not trapped in deterministic cycles;
+- **positive recurrence:** the chain returns to important regions often enough;
+- **ergodicity:** the chain forgets its starting point and long-run averages converge.
+
+For a finite irreducible and aperiodic chain, the distribution of $X_t$ converges to the unique stationary distribution $\pi$:
+$$
+\mu_0P^t\to \pi.
+$$
+The ergodic theorem gives the MCMC justification:
+$$
+\frac1N\sum_{t=1}^N h(X_t)
+\to
+E_\pi[h(X)]
+\quad \text{as } N\to \infty.
+$$
+
+::: {.theory-box}
+**Markov chain ergodic theorem.** If $X_0,X_1,\ldots$ is an ergodic Markov chain with stationary distribution $\pi$, then for suitable functions $h$,
+$$
+\frac1N\sum_{t=1}^N h(X_t)
+\xrightarrow{a.s.}
+E_\pi[h(X)].
+$$
+The samples are dependent, but long-run averages still converge.
+:::
+
+This theorem is the Markov-chain version of the law of large numbers.
+
+## 13.5 Interactive module: convergence to stationarity
+
+The first interactive module shows a finite Markov chain. The initial distribution is concentrated at one state, but repeated multiplication by the transition matrix pushes the distribution toward the stationary distribution.
+
+::: {.interactive-card}
+<div class="controls">
+  <label>Number of steps $t$: <span id="ch13-chain-t-value">5</span></label>
+  <input id="ch13-chain-t" type="range" min="0" max="40" step="1" value="5">
+</div>
+<div id="ch13-chain-summary" class="summary-box"></div>
+<div id="ch13-chain-plot" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh13ChainConvergence({
+    plotId: "ch13-chain-plot",
+    summaryId: "ch13-chain-summary",
+    tId: "ch13-chain-t",
+    tValueId: "ch13-chain-t-value"
+  });
+});
+</script>
+:::
+
+The key lesson is that MCMC samples are not independent draws from $\pi$ at the beginning. The chain must first move away from its starting point and enter the typical region of $\pi$.
+
+## 13.6 Reversibility and detailed balance
+
+A useful sufficient condition for stationarity is detailed balance.
+
+For a finite chain, detailed balance says
+$$
+\pi_i p_{ij}=\pi_j p_{ji}
+\qquad \text{for all } i,j.
+$$
+This means that, under $\pi$, the probability flow from $i$ to $j$ equals the probability flow from $j$ to $i$.
+
+If detailed balance holds, then $\pi$ is stationary:
+$$
+\sum_i \pi_i p_{ij}
+= \sum_i \pi_j p_{ji}
+= \pi_j \sum_i p_{ji}.
+$$
+Careful: in the last expression the index convention must match the transition matrix. More directly,
+$$
+\sum_i \pi_i p_{ij}
+= \sum_i \pi_j p_{ji}
+= \pi_j\sum_i p_{ji}.
+$$
+For row-stochastic $P$, the simpler proof is to sum detailed balance over $j$ for each fixed $i$, or equivalently use the kernel form. In kernel notation, detailed balance is
+$$
+\pi(dx)K(x,dx')=\pi(dx')K(x',dx).
+$$
+Integrating over $x$ gives stationarity.
+
+::: {.callout-important}
+Detailed balance is sufficient, not necessary. Many useful chains are not reversible. But Metropolis-Hastings is designed through detailed balance, which makes it mathematically clean and easy to verify.
+:::
+
+## 13.7 The Metropolis algorithm
+
+Suppose the target density is $\pi(x)$, but we can only evaluate it up to proportionality:
+$$
+\pi(x)=\frac{\tilde\pi(x)}{Z},
+$$
+where $Z$ is unknown.
+
+The Metropolis algorithm uses a symmetric proposal
+$$
+x'\sim q(x'\mid x),
+\qquad
+q(x'\mid x)=q(x\mid x').
+$$
+For example,
+$$
+x'=x+\epsilon,
+\qquad
+\epsilon\sim N(0,s^2).
+$$
+This is a random-walk proposal.
+
+The algorithm is:
+
+1. Start at $x_0$.
+2. Propose $x'\sim q(x'\mid x_t)$.
+3. Compute
+   $$
+   \alpha(x_t,x')
+   =
+   \min\left\{1,\frac{\tilde\pi(x')}{\tilde\pi(x_t)}\right\}.
+   $$
+4. Draw $u\sim \operatorname{Unif}(0,1)$.
+5. If $u\le \alpha(x_t,x')$, set $x_{t+1}=x'$. Otherwise set $x_{t+1}=x_t$.
+
+The normalizing constant cancels:
+$$
+\frac{\pi(x')}{\pi(x_t)}
+=
+\frac{\tilde\pi(x')/Z}{\tilde\pi(x_t)/Z}
+=
+\frac{\tilde\pi(x')}{\tilde\pi(x_t)}.
+$$
+
+::: {.theory-box}
+**Metropolis acceptance probability.** For a symmetric proposal $q(x'\mid x)=q(x\mid x')$,
+$$
+\alpha(x,x')=\min\left\{1,\frac{\tilde\pi(x')}{\tilde\pi(x)}\right\}.
+$$
+Proposals to higher-density regions are always accepted. Proposals to lower-density regions are accepted with probability equal to the density ratio.
+:::
+
+This is not a greedy optimization algorithm. It sometimes accepts moves to lower-density regions so that the chain explores the whole distribution rather than climbing to a mode and staying there.
+
+## 13.8 Metropolis-Hastings
+
+Metropolis-Hastings generalizes Metropolis by allowing a nonsymmetric proposal
+$$
+q(x'\mid x)\ne q(x\mid x').
+$$
+The acceptance probability becomes
+$$
+\alpha(x,x')
+=
+\min\left\{1,
+\frac{\tilde\pi(x')q(x\mid x')}{\tilde\pi(x)q(x'\mid x)}
+\right\}.
+$$
+The extra proposal ratio corrects for asymmetric proposal behavior.
+
+::: {.theory-box}
+**Metropolis-Hastings acceptance probability.** Given a target density proportional to $\tilde\pi$ and proposal density $q(x'\mid x)$,
+$$
+\alpha(x,x')
+=
+\min\left\{1,
+\frac{\tilde\pi(x')q(x\mid x')}{\tilde\pi(x)q(x'\mid x)}
+\right\}.
+$$
+This choice enforces detailed balance with respect to $\pi$ under mild support conditions.
+:::
+
+### Detailed balance proof sketch
+
+The transition from $x$ to $x'$ for $x'\ne x$ has density
+$$
+K(x,x')=q(x'\mid x)\alpha(x,x').
+$$
+Let
+$$
+r(x,x')=rac{\tilde\pi(x')q(x\mid x')}{\tilde\pi(x)q(x'\mid x)}.
+$$
+Then
+$$
+\alpha(x,x')=\min\{1,r(x,x')\}.
+$$
+Now compute
+$$
+\pi(x)q(x'\mid x)\alpha(x,x')
+= \frac{\tilde\pi(x)}{Z}q(x'\mid x)\min\{1,r(x,x')\}.
+$$
+Using the identity
+$$
+a\min\{1,b/a\}=\min\{a,b\},
+$$
+we obtain
+$$
+\pi(x)q(x'\mid x)\alpha(x,x')
+=
+\frac1Z
+\min\{\tilde\pi(x)q(x'\mid x),\tilde\pi(x')q(x\mid x')\}.
+$$
+The expression is symmetric in $x$ and $x'$, so
+$$
+\pi(x)K(x,x')=\pi(x')K(x',x).
+$$
+Thus detailed balance holds.
+
+## 13.9 Interactive module: proposal scale and mixing
+
+The proposal scale controls the behavior of random-walk Metropolis. A very small proposal has high acceptance but moves slowly. A very large proposal often proposes points in low-density regions and gets rejected. Good MCMC tuning balances acceptance and movement.
+
+::: {.interactive-card}
+<div class="controls">
+  <label>Proposal scale $s$: <span id="ch13-mh-scale-value">1.00</span></label>
+  <input id="ch13-mh-scale" type="range" min="0.1" max="5" step="0.1" value="1.0">
+  <label>Steps: <span id="ch13-mh-steps-value">800</span></label>
+  <input id="ch13-mh-steps" type="range" min="100" max="2500" step="100" value="800">
+</div>
+<div id="ch13-mh-summary" class="summary-box"></div>
+<div id="ch13-mh-plot" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh13MHDemo({
+    plotId: "ch13-mh-plot",
+    summaryId: "ch13-mh-summary",
+    scaleId: "ch13-mh-scale",
+    stepsId: "ch13-mh-steps",
+    scaleValueId: "ch13-mh-scale-value",
+    stepsValueId: "ch13-mh-steps-value"
+  });
+});
+</script>
+:::
+
+The target in the module is a two-mode distribution. Multimodality is a common source of MCMC difficulty: a chain may spend a long time near one mode before discovering another.
+
+## 13.10 MCMC estimators and Monte Carlo error
+
+Once a chain has been generated, posterior expectations are estimated by averages:
+$$
+\hat\mu_N = \frac1N\sum_{t=B+1}^{B+N}h(X_t).
+$$
+Because the samples are dependent, the variance is not simply $\operatorname{Var}(h(X))/N$. If
+$$
+\rho_k = \operatorname{Corr}(h(X_t),h(X_{t+k}))
+$$
+is the lag-$k$ autocorrelation, then approximately
+$$
+\operatorname{Var}(\hat\mu_N)
+\approx
+\frac{\sigma_h^2}{N}
+\left(1+2\sum_{k=1}^{\infty}\rho_k\right).
+$$
+The integrated autocorrelation time is
+$$
+\tau = 1+2\sum_{k=1}^{\infty}\rho_k.
+$$
+The effective sample size is approximately
+$$
+\operatorname{ESS}=\frac{N}{\tau}.
+$$
+
+::: {.callout-warning}
+MCMC output often contains thousands of samples, but the effective number of independent samples may be much smaller. A chain with strong autocorrelation can have $N=10{,}000$ stored draws but an ESS of only a few hundred.
+:::
+
+This is why visual diagnostics and autocorrelation diagnostics are central to responsible MCMC analysis.
+
+## 13.11 Gibbs sampling
+
+Gibbs sampling is an MCMC method for multivariate distributions. Suppose
+$$
+x=(x_1,\ldots,x_d)
+$$
+and the target distribution is $\pi(x_1,\ldots,x_d)$. If we can sample from the full conditional distributions
+$$
+\pi(x_j\mid x_{-j}),
+$$
+then we can update one coordinate at a time:
+$$
+x_1^{(t+1)}\sim \pi(x_1\mid x_2^{(t)},x_3^{(t)},\ldots,x_d^{(t)}),
+$$
+$$
+x_2^{(t+1)}\sim \pi(x_2\mid x_1^{(t+1)},x_3^{(t)},\ldots,x_d^{(t)}),
+$$
+continuing until
+$$
+x_d^{(t+1)}\sim \pi(x_d\mid x_1^{(t+1)},\ldots,x_{d-1}^{(t+1)}).
+$$
+
+::: {.theory-box}
+**Gibbs sampler.** Repeat the following coordinate updates:
+$$
+x_j \leftarrow \text{draw from } \pi(x_j\mid x_{-j}).
+$$
+Each update leaves the target distribution invariant, and the full sweep defines a Markov chain with stationary distribution $\pi$ under regularity conditions.
+:::
+
+Gibbs sampling can be viewed as a special case of Metropolis-Hastings where the proposed value is drawn from the exact conditional distribution and is accepted with probability $1$.
+
+### Example: bivariate normal Gibbs sampler
+
+Let
+$$
+\begin{pmatrix}X\\Y\end{pmatrix}
+\sim
+N\left(
+\begin{pmatrix}0\\0\end{pmatrix},
+\begin{pmatrix}1&\rho\\ \rho&1\end{pmatrix}
+\right).
+$$
+Then the conditional distributions are
+$$
+X\mid Y=y \sim N(\rho y,1-\rho^2),
+$$
+$$
+Y\mid X=x \sim N(\rho x,1-\rho^2).
+$$
+The Gibbs sampler alternates:
+$$
+X^{(t+1)}\sim N(\rho Y^{(t)},1-\rho^2),
+$$
+$$
+Y^{(t+1)}\sim N(\rho X^{(t+1)},1-\rho^2).
+$$
+
+When $\rho$ is close to $1$ or $-1$, the conditional variance $1-\rho^2$ is small. The sampler moves slowly along the narrow direction of the distribution, which creates high autocorrelation.
+
+## 13.12 Interactive module: Gibbs sampling for a correlated Gaussian
+
+::: {.interactive-card}
+<div class="controls">
+  <label>Correlation $\rho$: <span id="ch13-gibbs-rho-value">0.80</span></label>
+  <input id="ch13-gibbs-rho" type="range" min="-0.95" max="0.95" step="0.05" value="0.80">
+  <label>Number of sweeps: <span id="ch13-gibbs-n-value">500</span></label>
+  <input id="ch13-gibbs-n" type="range" min="50" max="1500" step="50" value="500">
+</div>
+<div id="ch13-gibbs-summary" class="summary-box"></div>
+<div id="ch13-gibbs-plot" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh13GibbsDemo({
+    plotId: "ch13-gibbs-plot",
+    summaryId: "ch13-gibbs-summary",
+    rhoId: "ch13-gibbs-rho",
+    nId: "ch13-gibbs-n",
+    rhoValueId: "ch13-gibbs-rho-value",
+    nValueId: "ch13-gibbs-n-value"
+  });
+});
+</script>
+:::
+
+This module illustrates a useful warning: exact conditional sampling does not automatically imply fast global exploration.
+
+## 13.13 Bayesian inference example: normal mean with unknown uncertainty
+
+Consider a simple normal model with known observation variance:
+$$
+y_i\mid \theta \sim N(\theta,\sigma^2),
+\qquad i=1,\ldots,n.
+$$
+Assume a normal prior
+$$
+\theta\sim N(\mu_0,\tau_0^2).
+$$
+The posterior is available in closed form:
+$$
+\theta\mid y
+\sim
+N(\mu_n,\tau_n^2),
+$$
+where
+$$
+\frac1{\tau_n^2}=\frac1{\tau_0^2}+\frac n{\sigma^2},
+$$
+and
+$$
+\mu_n
+=
+\tau_n^2\left(\frac{\mu_0}{\tau_0^2}+\frac{n\bar y}{\sigma^2}\right).
+$$
+
+Why use MCMC if the answer is closed form? Because this example lets us compare MCMC output to the truth. In more complex models, such as hierarchical Bayesian models, Bayesian logistic regression, mixture models, and latent-variable models, closed forms are usually not available.
+
+For this model, the unnormalized posterior is
+$$
+\tilde\pi(\theta)
+=
+\exp\left(
+-\frac12\frac{(\theta-\mu_0)^2}{\tau_0^2}
+-\frac12\sum_{i=1}^n \frac{(y_i-\theta)^2}{\sigma^2}
+\right).
+$$
+A random-walk Metropolis sampler proposes
+$$
+\theta' = \theta + \epsilon,
+\qquad \epsilon\sim N(0,s^2),
+$$
+and accepts using
+$$
+\alpha(\theta,\theta')
+=
+\min\left\{1,\frac{\tilde\pi(\theta')}{\tilde\pi(\theta)}\right\}.
+$$
+
+## 13.14 Diagnostics: what can go wrong?
+
+MCMC is powerful, but it can fail silently. Common failure modes include:
+
+- the proposal scale is too small, causing slow movement;
+- the proposal scale is too large, causing too many rejections;
+- the chain stays near one mode of a multimodal target;
+- the chain has not burned in from its starting value;
+- the parameterization creates a difficult posterior geometry;
+- there are coding errors in the log posterior or proposal correction;
+- constraints are violated because proposals leave the support of the target.
+
+Useful diagnostics include:
+
+1. **Trace plots.** Does the chain move through the typical region or get stuck?
+2. **Acceptance rate.** Is the chain rejecting almost everything or accepting tiny moves?
+3. **Autocorrelation.** How dependent are nearby samples?
+4. **Effective sample size.** How many independent samples are the chain roughly worth?
+5. **Multiple chains.** Do chains initialized from different points reach the same region?
+6. **Posterior predictive checks.** Does the fitted model generate data resembling the observed data?
+
+::: {.callout-important}
+There is no single diagnostic that proves convergence. MCMC diagnostics are evidence, not proof. Good practice combines theory, trace plots, multiple chains, autocorrelation, effective sample size, and model-specific checks.
+:::
+
+## 13.15 Interactive module: autocorrelation and effective sample size
+
+The following module shows how proposal tuning changes autocorrelation. Compare the trace plot and the lag autocorrelation as the proposal scale changes.
+
+::: {.interactive-card}
+<div class="controls">
+  <label>Proposal scale $s$: <span id="ch13-diag-scale-value">0.60</span></label>
+  <input id="ch13-diag-scale" type="range" min="0.1" max="4" step="0.1" value="0.6">
+</div>
+<div id="ch13-diag-summary" class="summary-box"></div>
+<div id="ch13-diag-plot" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh13DiagnosticsDemo({
+    plotId: "ch13-diag-plot",
+    summaryId: "ch13-diag-summary",
+    scaleId: "ch13-diag-scale",
+    scaleValueId: "ch13-diag-scale-value"
+  });
+});
+</script>
+:::
+
+The effective sample size is not the same as the number of stored samples. Highly autocorrelated chains contain less information than their length suggests.
+
+## 13.16 Random-walk Metropolis from scratch in Python
+
+The following code implements a random-walk Metropolis sampler for a one-dimensional target density known up to a constant.
+
+```{python}
+#| label: ch13-rwm-python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+
+def log_target(x):
+    # Unnormalized log density for a two-component Gaussian mixture.
+    # log(0.4 N(-2, 0.7^2) + 0.6 N(2, 1.0^2)) is computed stably.
+    a = np.log(0.4) - 0.5 * ((x + 2.0) / 0.7) ** 2 - np.log(0.7)
+    b = np.log(0.6) - 0.5 * ((x - 2.0) / 1.0) ** 2 - np.log(1.0)
+    m = np.maximum(a, b)
+    return m + np.log(np.exp(a - m) + np.exp(b - m))
+
+def random_walk_metropolis(logpdf, x0, step_size=1.0, n_steps=6000, seed=7339):
+    rng = np.random.default_rng(seed)
+    x = np.empty(n_steps)
+    x[0] = x0
+    accepted = 0
+    logp = logpdf(x0)
+    for t in range(1, n_steps):
+        proposal = x[t - 1] + rng.normal(0.0, step_size)
+        logp_prop = logpdf(proposal)
+        log_alpha = logp_prop - logp
+        if np.log(rng.uniform()) < log_alpha:
+            x[t] = proposal
+            logp = logp_prop
+            accepted += 1
+        else:
+            x[t] = x[t - 1]
+    return x, accepted / (n_steps - 1)
+
+chain, acc_rate = random_walk_metropolis(log_target, x0=0.0, step_size=1.2)
+print(f"Acceptance rate: {acc_rate:.3f}")
+print(f"Posterior mean estimate after burn-in: {chain[1000:].mean():.3f}")
+
+fig, ax = plt.subplots(figsize=(7, 3))
+ax.plot(chain[:1000], linewidth=0.8)
+ax.set_title("Trace plot: first 1000 iterations")
+ax.set_xlabel("iteration")
+ax.set_ylabel("x")
+plt.show()
+
+fig, ax = plt.subplots(figsize=(7, 3))
+ax.hist(chain[1000:], bins=60, density=True, alpha=0.7)
+xs = np.linspace(-5, 6, 500)
+unnorm = np.exp(log_target(xs))
+ax.plot(xs, unnorm / np.trapz(unnorm, xs), linewidth=2)
+ax.set_title("MCMC histogram and target density")
+ax.set_xlabel("x")
+plt.show()
+```
+
+The histogram should approximate the target density after burn-in. If the proposal scale is badly chosen, the chain may mix poorly even though the code is mathematically valid.
+
+## 13.17 Autocorrelation and effective sample size in Python
+
+```{python}
+#| label: ch13-autocorrelation-python
+import numpy as np
+import matplotlib.pyplot as plt
+
+def autocorr_1d(x, max_lag=60):
+    x = np.asarray(x)
+    x = x - x.mean()
+    denom = np.dot(x, x)
+    acf = []
+    for lag in range(max_lag + 1):
+        if lag == 0:
+            acf.append(1.0)
+        else:
+            acf.append(np.dot(x[:-lag], x[lag:]) / denom)
+    return np.array(acf)
+
+def ess_from_acf(acf):
+    # Simple initial-positive-sequence style truncation.
+    positive = acf[1:]
+    cutoff = len(positive)
+    for k, val in enumerate(positive):
+        if val <= 0:
+            cutoff = k
+            break
+    tau = 1 + 2 * positive[:cutoff].sum()
+    return tau
+
+post = chain[1000:]
+acf = autocorr_1d(post, max_lag=60)
+tau = ess_from_acf(acf)
+ess = len(post) / tau
+print(f"Integrated autocorrelation time estimate: {tau:.2f}")
+print(f"Effective sample size estimate: {ess:.0f} out of {len(post)}")
+
+fig, ax = plt.subplots(figsize=(7, 3))
+ax.stem(np.arange(len(acf)), acf)
+ax.set_title("Autocorrelation function")
+ax.set_xlabel("lag")
+ax.set_ylabel("autocorrelation")
+plt.show()
+```
+
+This calculation is intentionally simple. Production software uses more stable ESS estimators, but the principle is the same: positive autocorrelation reduces the effective amount of information.
+
+## 13.18 Gibbs sampling from scratch in Python
+
+The next example implements the bivariate normal Gibbs sampler.
+
+```{python}
+#| label: ch13-gibbs-python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+
+def gibbs_bivariate_normal(rho=0.85, n_steps=5000, seed=7339):
+    rng = np.random.default_rng(seed)
+    x = np.zeros(n_steps)
+    y = np.zeros(n_steps)
+    sd = np.sqrt(1 - rho ** 2)
+    for t in range(1, n_steps):
+        x[t] = rng.normal(rho * y[t - 1], sd)
+        y[t] = rng.normal(rho * x[t], sd)
+    return x, y
+
+xg, yg = gibbs_bivariate_normal(rho=0.9)
+print("Sample means after burn-in:", xg[1000:].mean(), yg[1000:].mean())
+print("Sample correlation after burn-in:", np.corrcoef(xg[1000:], yg[1000:])[0, 1])
+
+fig, ax = plt.subplots(figsize=(5, 5))
+ax.plot(xg[:500], yg[:500], linewidth=0.7, alpha=0.8)
+ax.scatter(xg[:500], yg[:500], s=8, alpha=0.5)
+ax.set_title("Gibbs sampler path")
+ax.set_xlabel("x")
+ax.set_ylabel("y")
+plt.show()
+
+fig, ax = plt.subplots(figsize=(7, 3))
+ax.plot(xg[:1000], label="x")
+ax.plot(yg[:1000], label="y", alpha=0.8)
+ax.legend()
+ax.set_title("Trace plots for Gibbs sampler")
+ax.set_xlabel("iteration")
+plt.show()
+```
+
+When $\rho$ is high, the Gibbs path moves slowly along the long axis of the ellipse. This is not a coding error; it is a geometric mixing problem.
+
+## 13.19 Bayesian logistic regression with Metropolis-Hastings
+
+For binary data
+$$
+y_i\in\{0,1\},
+$$
+logistic regression assumes
+$$
+P(y_i=1\mid x_i,\beta)=\sigma(x_i^T\beta),
+\qquad
+\sigma(z)=\frac1{1+e^{-z}}.
+$$
+With a Gaussian prior
+$$
+\beta\sim N(0,\tau^2I),
+$$
+the log posterior is
+$$
+\log p(\beta\mid \mathcal D)
+=
+\sum_{i=1}^n\left[y_i x_i^T\beta-\log(1+e^{x_i^T\beta})\right]
+-
+\frac1{2\tau^2}\beta^T\beta
++ C.
+$$
+There is no conjugate closed-form posterior. Metropolis-Hastings can sample it.
+
+```{python}
+#| label: ch13-bayesian-logistic-python
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+n = 180
+x = rng.normal(size=n)
+X = np.column_stack([np.ones(n), x])
+beta_true = np.array([-0.3, 1.4])
+eta = X @ beta_true
+p = 1 / (1 + np.exp(-eta))
+y = rng.binomial(1, p)
+
+def logpost_beta(beta, prior_sd=3.0):
+    eta = X @ beta
+    loglik = np.sum(y * eta - np.logaddexp(0, eta))
+    logprior = -0.5 * np.sum((beta / prior_sd) ** 2)
+    return loglik + logprior
+
+def mh_vector(logpdf, beta0, step_cov, n_steps=8000, seed=7339):
+    rng = np.random.default_rng(seed)
+    d = len(beta0)
+    out = np.zeros((n_steps, d))
+    out[0] = beta0
+    logp = logpdf(beta0)
+    accepted = 0
+    chol = np.linalg.cholesky(step_cov)
+    for t in range(1, n_steps):
+        proposal = out[t - 1] + chol @ rng.normal(size=d)
+        logp_prop = logpdf(proposal)
+        if np.log(rng.uniform()) < logp_prop - logp:
+            out[t] = proposal
+            logp = logp_prop
+            accepted += 1
+        else:
+            out[t] = out[t - 1]
+    return out, accepted / (n_steps - 1)
+
+samples, acc = mh_vector(logpost_beta, beta0=np.zeros(2), step_cov=0.05 * np.eye(2))
+burn = 1000
+post = samples[burn:]
+print(f"Acceptance rate: {acc:.3f}")
+print("Posterior mean:", post.mean(axis=0))
+print("Posterior 90% intervals:")
+print(np.quantile(post, [0.05, 0.95], axis=0))
+
+fig, ax = plt.subplots(figsize=(7, 3))
+ax.plot(samples[:1500, 0], label="intercept")
+ax.plot(samples[:1500, 1], label="slope")
+ax.legend()
+ax.set_title("Trace plot for Bayesian logistic regression")
+ax.set_xlabel("iteration")
+plt.show()
+```
+
+This example is small enough for classroom use but demonstrates the full workflow: define the log posterior, propose a move, compute the log acceptance ratio, store the chain, remove warm-up, and summarize posterior uncertainty.
+
+## 13.20 Practical MCMC workflow
+
+A responsible MCMC analysis usually follows these steps.
+
+1. **Write the model clearly.** Specify likelihood, prior, parameters, constraints, and target posterior.
+2. **Work on the log scale.** Compute log likelihoods and log priors to avoid underflow.
+3. **Start with a small model.** Validate on simulated data where the truth is known.
+4. **Check the proposal.** Make sure the chain respects the support of the target.
+5. **Run multiple chains.** Use dispersed starting values.
+6. **Inspect trace plots.** Look for sticking, trends, mode switching, or nonstationarity.
+7. **Check autocorrelation and ESS.** Do not confuse stored draws with independent draws.
+8. **Compare with analytic or approximate methods when available.** Use conjugate models, Laplace approximation, or variational approximations as sanity checks.
+9. **Perform posterior predictive checks.** Ask whether the model can generate data like the observed data.
+10. **Report uncertainty honestly.** State burn-in, number of chains, acceptance rates, ESS, and any convergence concerns.
+
+## 13.21 AI-assisted learning box
+
+::: {.ai-box}
+**Use AI as a derivation checker and debugging partner, not as an oracle.**
+
+Try prompts like:
+
+1. “Derive the Metropolis-Hastings acceptance probability and show exactly where the proposal ratio appears.”
+2. “Given this log posterior code, identify numerical stability issues and support violations.”
+3. “Explain why a high acceptance rate can still imply poor mixing.”
+4. “Generate a small target distribution where random-walk Metropolis gets stuck in one mode. Then propose two fixes.”
+5. “Check whether the following Gibbs sampler uses current and previous coordinate values correctly.”
+
+Then verify every statement by checking detailed balance, running simulations, plotting traces, and comparing with known special cases.
+:::
+
+## 13.22 Common mistakes
+
+::: {.callout-warning}
+**Mistake 1: Treating MCMC samples as iid.** MCMC samples are dependent. Use autocorrelation and ESS.
+:::
+
+::: {.callout-warning}
+**Mistake 2: Dropping the proposal ratio in nonsymmetric proposals.** The simpler Metropolis ratio is valid only for symmetric proposals.
+:::
+
+::: {.callout-warning}
+**Mistake 3: Ignoring the support of the target.** If a parameter must be positive, either propose on a transformed scale or reject invalid proposals correctly.
+:::
+
+::: {.callout-warning}
+**Mistake 4: Believing trace plots prove convergence.** Trace plots are necessary but not sufficient.
+:::
+
+::: {.callout-warning}
+**Mistake 5: Using MAP thinking for Bayesian inference.** MCMC estimates distributions and expectations, not only the posterior mode.
+:::
+
+## 13.23 Exercises
+
+1. Let
+   $$
+   P=\begin{pmatrix}
+   0.8&0.2\\
+   0.3&0.7
+   \end{pmatrix}.
+   $$
+   Find the stationary distribution $\pi$ by solving $\pi P=\pi$.
+
+2. Prove that detailed balance implies stationarity for a finite Markov chain.
+
+3. For a symmetric proposal $q(x'\mid x)=q(x\mid x')$, derive the Metropolis acceptance probability from the Metropolis-Hastings acceptance probability.
+
+4. Suppose the target is known only up to a constant:
+   $$
+   \pi(x)=\tilde\pi(x)/Z.
+   $$
+   Show that $Z$ cancels from the Metropolis-Hastings ratio.
+
+5. Implement random-walk Metropolis for the target
+   $$
+   \tilde\pi(x)=\exp(-x^4+x^2).
+   $$
+   Compare proposal scales $s=0.1$, $s=1$, and $s=5$.
+
+6. For the bivariate normal Gibbs sampler, derive
+   $$
+   X\mid Y=y\sim N(\rho y,1-\rho^2).
+   $$
+
+7. Run Gibbs sampling for $\rho=0.1$, $0.7$, and $0.95$. Compare trace plots and autocorrelation.
+
+8. In Bayesian logistic regression, replace the Gaussian prior by a stronger prior with smaller standard deviation. How does the posterior change?
+
+9. Explain why a chain can have a good-looking marginal histogram but still have poor mixing.
+
+10. Design an MCMC diagnostic report for a small Bayesian model. Include trace plots, acceptance rate, autocorrelation, ESS, and posterior predictive checks.
+
+## 13.24 Mini project prompt
+
+::: {.lab-box}
+**Mini project: MCMC for a Bayesian model.**
+
+Choose one of the following:
+
+1. Bayesian logistic regression for a binary classification dataset.
+2. Bayesian Poisson regression for count data.
+3. A mixture model with two Gaussian components.
+4. A hierarchical normal model for grouped data.
+5. A custom one-dimensional target distribution designed to challenge MCMC.
+
+Your report should include:
+
+- model definition and target posterior;
+- log posterior derivation;
+- sampler design and proposal choice;
+- trace plots and acceptance rates;
+- autocorrelation and ESS;
+- posterior summaries and credible intervals;
+- comparison with a baseline method such as MLE, MAP, or Laplace approximation;
+- a discussion of what went wrong or could go wrong.
+:::
+
+## 13.25 Chapter summary
+
+MCMC replaces independent sampling with dependent sampling from a carefully designed Markov chain. The essential requirements are:
+
+- a target distribution $\pi$;
+- a transition kernel $K$ with stationary distribution $\pi$;
+- ergodicity so that long-run averages converge;
+- diagnostics to assess practical mixing.
+
+Metropolis-Hastings uses accept-reject correction to make a proposal kernel target the desired distribution. Gibbs sampling updates from exact full conditionals and is especially useful in structured Bayesian models. Both methods are fundamental tools in Bayesian machine learning because they allow posterior inference when direct sampling and analytic integration are impossible.
+
+The next part of the book turns from sampling-based probabilistic computation to kernel methods and function spaces, beginning with reproducing kernel Hilbert spaces.

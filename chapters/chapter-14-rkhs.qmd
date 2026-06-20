@@ -1,0 +1,995 @@
+---
+title: "Chapter 14. Reproducing Kernel Hilbert Spaces"
+---
+
+::: {.hero-box}
+**Part:** Kernel Methods and Gaussian Processes  
+**Chapter goal:** A reproducing kernel Hilbert space (RKHS) is a Hilbert space of functions in which evaluation at a point is represented by an inner product with a kernel section. This chapter develops the mathematical language behind kernel methods, explains why positive definite kernels behave like inner products in hidden feature spaces, and prepares the ground for kernel ridge regression, kernel logistic regression, and Gaussian processes.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain the hierarchy
+   $$
+   \text{metric spaces} \supset \text{normed vector spaces} \supset \text{inner-product spaces} \supset \text{Hilbert spaces}.
+   $$
+2. Distinguish a metric, a norm, and an inner product.
+3. Define completeness and explain why Hilbert spaces are complete inner-product spaces.
+4. Recognize function spaces as vector spaces and understand why learning theory often studies functions geometrically.
+5. Define a positive semidefinite kernel.
+6. Construct a Gram matrix and test whether a kernel is positive semidefinite on finite samples.
+7. State the reproducing property
+   $$
+   f(x)=\langle f,K_x\rangle_{\mathcal H},
+   \qquad K_x(\cdot)=K(x,\cdot).
+   $$
+8. Explain the relation between kernels, feature maps, and inner products:
+   $$
+   K(x,z)=\langle \phi(x),\phi(z)\rangle_{\mathcal F}.
+   $$
+9. Interpret the RKHS norm as a measure of function complexity or smoothness.
+10. State the representer theorem and explain why many infinite-dimensional optimization problems reduce to finite-dimensional kernel expansions.
+11. Use AI tools responsibly to check kernel algebra, diagnose invalid kernels, and explain RKHS ideas without replacing proof verification.
+
+::: {.note}
+Your RKHS lecture notes begin with the mathematical hierarchy of spaces: topological spaces, metric spaces, normed vector spaces, inner-product spaces, Banach spaces, Hilbert spaces, and RKHS. They then review metrics, Cauchy sequences, completeness, norms, inner products, and the reproducing-kernel idea. This chapter turns that structure into a complete bridge from functional analysis to kernel machine learning.
+:::
+
+## 14.1 Why RKHS appears in machine learning
+
+Many learning problems choose a function $f$ from a space $\mathcal F$ and fit it to data
+$$
+\mathcal D=\{(x_i,y_i)\}_{i=1}^n.
+$$
+For regression, a typical objective is
+$$
+\min_{f\in \mathcal F}
+\sum_{i=1}^n (y_i-f(x_i))^2.
+$$
+This is not yet a well-posed learning problem. If $\mathcal F$ is too large, many wildly oscillatory functions interpolate the data perfectly. To control complexity, we usually solve a regularized problem
+$$
+\min_{f\in \mathcal F}
+\sum_{i=1}^n L(y_i,f(x_i)) + \lambda\Omega(f),
+$$
+where $L$ is a loss function and $\Omega(f)$ is a complexity penalty.
+
+The RKHS framework gives one especially powerful choice:
+$$
+\Omega(f)=\|f\|_{\mathcal H}^2,
+$$
+where $\mathcal H$ is a Hilbert space of functions. This looks abstract, but it has a computational consequence: under broad conditions, the optimizer has the finite expansion
+$$
+\hat f(x)=\sum_{i=1}^n \alpha_i K(x_i,x).
+$$
+Thus an infinite-dimensional function problem becomes a finite-dimensional coefficient problem in $\alpha_1,\ldots,\alpha_n$.
+
+::: {.theory-box}
+**Key idea.** RKHS theory turns geometric control of functions into linear algebra with kernel matrices. The infinite-dimensional object is $f\in\mathcal H$; the finite-dimensional computational object is the Gram matrix
+$$
+K_{ij}=K(x_i,x_j).
+$$
+:::
+
+RKHS is the mathematical language behind several major models:
+
+- kernel ridge regression;
+- smoothing splines;
+- support vector machines;
+- kernel logistic regression;
+- kernel PCA;
+- Gaussian-process regression.
+
+The next chapters use kernels computationally. This chapter explains why the computations are legitimate.
+
+## 14.2 Sets, distances, and geometry
+
+A **metric space** is a set $S$ together with a distance function
+$$
+d:S\times S\to \mathbb R
+$$
+satisfying, for all $u,v,w\in S$,
+$$
+d(u,v)\ge 0,
+$$
+$$
+d(u,v)=0 \Longleftrightarrow u=v,
+$$
+$$
+d(u,v)=d(v,u),
+$$
+$$
+d(u,w)\le d(u,v)+d(v,w).
+$$
+
+A metric lets us discuss convergence, continuity, neighborhoods, and nearest points. It does not require addition or scalar multiplication. For example, a graph with shortest-path distance is a metric space, but not naturally a vector space.
+
+A sequence $x_1,x_2,\ldots$ in a metric space is **Cauchy** if, for every $\epsilon>0$, there exists $N$ such that
+$$
+d(x_m,x_n)<\epsilon
+\qquad \text{whenever }m,n>N.
+$$
+A metric space is **complete** if every Cauchy sequence converges to a point inside the space.
+
+::: {.theory-box}
+**Completeness.** Completeness rules out sequences that should converge but whose limits are missing from the space. The rational numbers $\mathbb Q$ are not complete under the usual distance because a sequence of rationals may converge to an irrational number.
+:::
+
+Completeness matters because optimization algorithms often generate sequences of approximations. If the ambient space is incomplete, the limiting object may not exist inside the space where the model was defined.
+
+## 14.3 Normed vector spaces
+
+A vector space adds algebra: we can form linear combinations
+$$
+a u+b v.
+$$
+A **norm** on a real vector space $V$ is a function
+$$
+\|\cdot\|:V\to\mathbb R
+$$
+satisfying
+$$
+\|u\|\ge 0,
+$$
+$$
+\|u\|=0\Longleftrightarrow u=0,
+$$
+$$
+\|cu\|=|c|\|u\|,
+$$
+$$
+\|u+v\|\le \|u\|+\|v\|.
+$$
+
+A norm induces a metric:
+$$
+d(u,v)=\|u-v\|.
+$$
+Therefore every normed vector space is a metric space. The converse is not true: many metric spaces do not have a compatible linear structure.
+
+Common norms on $\mathbb R^d$ include
+$$
+\|x\|_1=\sum_{j=1}^d |x_j|,
+$$
+$$
+\|x\|_2=\left(\sum_{j=1}^d x_j^2\right)^{1/2},
+$$
+$$
+\|x\|_\infty=\max_j |x_j|.
+$$
+
+In function spaces, norms often measure size, smoothness, or energy. For instance,
+$$
+\|f\|_{L^2}^2=\int |f(x)|^2\,dx
+$$
+measures average squared magnitude, while a Sobolev-type norm such as
+$$
+\|f\|^2 = \int f(x)^2\,dx + \int f'(x)^2\,dx
+$$
+penalizes both magnitude and roughness.
+
+## 14.4 Inner-product spaces
+
+An **inner product** on a real vector space $V$ is a function
+$$
+\langle \cdot,\cdot\rangle:V\times V\to \mathbb R
+$$
+such that
+$$
+\langle u,v\rangle=\langle v,u\rangle,
+$$
+$$
+\langle au+bv,w\rangle=a\langle u,w\rangle+b\langle v,w\rangle,
+$$
+$$
+\langle u,u\rangle\ge 0,
+$$
+$$
+\langle u,u\rangle=0\Longleftrightarrow u=0.
+$$
+
+An inner product induces a norm:
+$$
+\|u\|=\sqrt{\langle u,u\rangle}.
+$$
+It also defines angles and orthogonality. Two vectors are orthogonal if
+$$
+\langle u,v\rangle=0.
+$$
+
+The standard Euclidean inner product is
+$$
+\langle x,z\rangle_{\mathbb R^d}=x^Tz=\sum_{j=1}^d x_jz_j.
+$$
+For square-integrable functions, a common inner product is
+$$
+\langle f,g\rangle_{L^2}=\int f(x)g(x)\,dx.
+$$
+
+::: {.theory-box}
+**Inner products are stronger than norms.** A norm measures length. An inner product measures length and angle. Kernel methods are built on the idea that we may not explicitly know the feature vectors $\phi(x)$, but we can compute their inner products.
+:::
+
+## 14.5 Hilbert spaces
+
+A **Hilbert space** is a complete inner-product space. It has enough geometry to support projections, orthogonality, and least-squares approximation, while also being complete enough for limits of approximation sequences.
+
+Examples:
+
+1. $\mathbb R^d$ with the usual dot product.
+2. $\ell^2$, the space of square-summable sequences
+   $$
+   \ell^2=\left\{x=(x_1,x_2,\ldots):\sum_{j=1}^\infty x_j^2<\infty\right\}.
+   $$
+3. $L^2([a,b])$, the space of square-integrable functions on $[a,b]$.
+
+Hilbert spaces are useful because least-squares geometry generalizes from finite-dimensional linear algebra to infinite-dimensional function spaces. If $M$ is a closed subspace of a Hilbert space $\mathcal H$, then every $f\in\mathcal H$ has a unique projection $P_M f\in M$ satisfying
+$$
+f-P_Mf \perp M.
+$$
+This is the functional-analytic version of ordinary least squares.
+
+## 14.6 Interactive module: the hierarchy of spaces
+
+The diagram below visualizes the hierarchy that appears in the lecture notes. Move the selector to highlight the amount of structure added at each stage.
+
+::: {.interactive-card}
+<div class="controls">
+  <label>Space level:
+    <select id="ch14-space-level">
+      <option value="metric">Metric space</option>
+      <option value="normed">Normed vector space</option>
+      <option value="inner">Inner-product space</option>
+      <option value="hilbert">Hilbert space</option>
+      <option value="rkhs" selected>RKHS</option>
+    </select>
+  </label>
+</div>
+<div id="ch14-space-summary" class="summary-box"></div>
+<div id="ch14-space-plot" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh14SpaceHierarchy({
+    plotId: "ch14-space-plot",
+    levelId: "ch14-space-level",
+    summaryId: "ch14-space-summary"
+  });
+});
+</script>
+:::
+
+This hierarchy should be read from broad to specialized. RKHS is not just any Hilbert space; it is a Hilbert space of functions with a special point-evaluation property.
+
+## 14.7 Function spaces and point evaluation
+
+Machine learning models often output functions
+$$
+f:\mathcal X\to \mathbb R.
+$$
+A function space is a vector space if it is closed under addition and scalar multiplication:
+$$
+(f+g)(x)=f(x)+g(x),
+$$
+$$
+(cf)(x)=c f(x).
+$$
+
+For a fixed point $x\in\mathcal X$, define the **evaluation functional**
+$$
+E_x:\mathcal H\to\mathbb R,
+\qquad
+E_x(f)=f(x).
+$$
+This functional takes a function and returns its value at $x$.
+
+In an arbitrary function space, evaluation may be poorly behaved. For example, in $L^2$ spaces, functions that differ on a set of measure zero are considered the same. Therefore the value $f(x)$ at a single point is not well-defined for an equivalence class.
+
+RKHS avoids this problem by requiring that point evaluation is a continuous linear functional. This condition is what makes the reproducing property possible.
+
+## 14.8 The Riesz representation viewpoint
+
+A central theorem in Hilbert-space theory says that every continuous linear functional on a Hilbert space can be represented as an inner product with a fixed element of the space. Informally, if
+$$
+L:\mathcal H\to\mathbb R
+$$
+is continuous and linear, then there exists a unique element $g_L\in\mathcal H$ such that
+$$
+L(f)=\langle f,g_L\rangle_{\mathcal H}
+$$
+for all $f\in\mathcal H$.
+
+Apply this to the evaluation functional $E_x$. If $E_x$ is continuous, then there exists a unique function $K_x\in\mathcal H$ such that
+$$
+E_x(f)=\langle f,K_x\rangle_{\mathcal H}.
+$$
+Since $E_x(f)=f(x)$, we obtain
+$$
+f(x)=\langle f,K_x\rangle_{\mathcal H}.
+$$
+This is the reproducing property.
+
+::: {.theory-box}
+**Reproducing property.** A Hilbert space $\mathcal H$ of functions on $\mathcal X$ is an RKHS if, for every $x\in\mathcal X$, there exists $K_x\in\mathcal H$ such that
+$$
+f(x)=\langle f,K_x\rangle_{\mathcal H}
+$$
+for every $f\in\mathcal H$.
+:::
+
+The function $K_x$ is usually written as
+$$
+K_x(\cdot)=K(x,\cdot).
+$$
+The two-variable function
+$$
+K:\mathcal X\times\mathcal X\to\mathbb R
+$$
+is called the **reproducing kernel**.
+
+## 14.9 The kernel as an inner product of kernel sections
+
+The reproducing property implies another important identity. Put
+$$
+f=K_z.
+$$
+Then
+$$
+K_z(x)=\langle K_z,K_x\rangle_{\mathcal H}.
+$$
+Since $K_z(x)=K(z,x)$ and symmetric kernels satisfy $K(z,x)=K(x,z)$, we obtain
+$$
+K(x,z)=\langle K_x,K_z\rangle_{\mathcal H}.
+$$
+
+Thus the kernel evaluates inner products between feature-like objects $K_x$ and $K_z$ inside the RKHS.
+
+::: {.theory-box}
+**Kernel sections are feature vectors.** In an RKHS, the map
+$$
+x\mapsto K_x=K(x,\cdot)
+$$
+embeds data points into a Hilbert space of functions. The kernel value is the inner product of the embedded points:
+$$
+K(x,z)=\langle K_x,K_z\rangle_{\mathcal H}.
+$$
+:::
+
+This is the functional version of the feature map idea used in kernel methods.
+
+## 14.10 Positive semidefinite kernels
+
+A symmetric function
+$$
+K:\mathcal X\times\mathcal X\to\mathbb R
+$$
+is called **positive semidefinite** if, for every finite set $x_1,\ldots,x_n\in\mathcal X$ and every vector $c\in\mathbb R^n$,
+$$
+\sum_{i=1}^n\sum_{j=1}^n c_i c_j K(x_i,x_j)\ge 0.
+$$
+Equivalently, the Gram matrix
+$$
+G_{ij}=K(x_i,x_j)
+$$
+is positive semidefinite for every finite sample.
+
+This condition is necessary because if
+$$
+K(x_i,x_j)=\langle K_{x_i},K_{x_j}\rangle_{\mathcal H},
+$$
+then
+$$
+\sum_{i,j}c_i c_j K(x_i,x_j)
+=\left\|\sum_{i=1}^n c_i K_{x_i}\right\|_{\mathcal H}^2
+\ge 0.
+$$
+
+Therefore, a valid RKHS kernel must produce positive semidefinite Gram matrices.
+
+Common valid kernels include:
+
+1. **Linear kernel**
+   $$
+   K(x,z)=x^Tz.
+   $$
+2. **Polynomial kernel**
+   $$
+   K(x,z)=(1+x^Tz)^m.
+   $$
+3. **Gaussian/RBF kernel**
+   $$
+   K(x,z)=\exp\left(-\frac{\|x-z\|^2}{2\ell^2}\right).
+   $$
+4. **Laplace kernel**
+   $$
+   K(x,z)=\exp\left(-\frac{\|x-z\|}{\ell}\right).
+   $$
+
+A function can look like a similarity measure and still fail to be a valid kernel. The finite Gram matrix test is a practical way to detect this.
+
+## 14.11 Interactive module: kernel sections
+
+The next figure plots a kernel section
+$$
+K(x_0,x)
+$$
+as a function of $x$, while you change the center $x_0$, the length scale $\ell$, and the kernel type.
+
+::: {.interactive-card}
+<div class="controls">
+  <label>Kernel:
+    <select id="ch14-section-kernel">
+      <option value="rbf" selected>Gaussian/RBF</option>
+      <option value="laplace">Laplace</option>
+      <option value="poly">Polynomial</option>
+    </select>
+  </label>
+  <label>Center $x_0$: <span id="ch14-section-x0-value">0.00</span></label>
+  <input id="ch14-section-x0" type="range" min="-2.5" max="2.5" step="0.05" value="0">
+  <label>Length scale / shape: <span id="ch14-section-ell-value">0.80</span></label>
+  <input id="ch14-section-ell" type="range" min="0.25" max="2.00" step="0.05" value="0.80">
+</div>
+<div id="ch14-section-summary" class="summary-box"></div>
+<div id="ch14-section-plot" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh14KernelSections({
+    plotId: "ch14-section-plot",
+    kernelId: "ch14-section-kernel",
+    x0Id: "ch14-section-x0",
+    x0ValueId: "ch14-section-x0-value",
+    ellId: "ch14-section-ell",
+    ellValueId: "ch14-section-ell-value",
+    summaryId: "ch14-section-summary"
+  });
+});
+</script>
+:::
+
+For the RBF kernel, $\ell$ controls how local the similarity is. Small $\ell$ makes $K(x_0,x)$ sharply concentrated near $x_0$. Large $\ell$ makes the section broader and smoother.
+
+## 14.12 Feature maps and the kernel trick
+
+A kernel can often be viewed as an inner product in a feature space:
+$$
+K(x,z)=\langle \phi(x),\phi(z)\rangle_{\mathcal F}.
+$$
+The feature map
+$$
+\phi:\mathcal X\to\mathcal F
+$$
+may be finite-dimensional, high-dimensional, or infinite-dimensional.
+
+For the linear kernel,
+$$
+K(x,z)=x^Tz,
+$$
+we can take
+$$
+\phi(x)=x.
+$$
+
+For the polynomial kernel in one dimension,
+$$
+K(x,z)=(1+xz)^2=1+2xz+x^2z^2.
+$$
+One compatible feature map is
+$$
+\phi(x)=\begin{bmatrix}1\\ \sqrt{2}x\\ x^2\end{bmatrix},
+$$
+because
+$$
+\phi(x)^T\phi(z)=1+2xz+x^2z^2.
+$$
+
+For the Gaussian kernel, the corresponding feature space is infinite-dimensional. The kernel trick allows algorithms to use inner products in this implicit space without writing down all coordinates.
+
+::: {.theory-box}
+**Kernel trick.** If an algorithm depends only on inner products
+$$
+\langle \phi(x_i),\phi(x_j)\rangle,
+$$
+we can replace them by kernel values
+$$
+K(x_i,x_j),
+$$
+without explicitly constructing $\phi$.
+:::
+
+The RKHS viewpoint says more: every positive semidefinite kernel has a canonical Hilbert space of functions for which the kernel is reproducing.
+
+## 14.13 Moore-Aronszajn theorem
+
+The key existence theorem is the Moore-Aronszajn theorem.
+
+::: {.theory-box}
+**Moore-Aronszajn theorem.** For every positive semidefinite kernel $K$ on a set $\mathcal X$, there exists a unique RKHS $\mathcal H_K$ of functions on $\mathcal X$ for which $K$ is the reproducing kernel.
+:::
+
+This theorem justifies building algorithms from kernels. If $K$ is positive semidefinite, it is not merely a heuristic similarity function; it defines a Hilbert space of functions.
+
+The theorem also tells us that choosing a kernel is choosing a geometry and a function class. The kernel determines:
+
+- which functions are simple;
+- which functions are complex;
+- how nearby data points influence each other;
+- what kind of smoothness or structure is preferred.
+
+## 14.14 Interactive module: positive semidefinite Gram matrices
+
+This module constructs a Gram matrix on five one-dimensional points. It displays the matrix and its eigenvalues. Valid kernels have nonnegative eigenvalues for every finite sample.
+
+::: {.interactive-card}
+<div class="controls">
+  <label>Kernel:
+    <select id="ch14-gram-kernel">
+      <option value="rbf" selected>Gaussian/RBF kernel</option>
+      <option value="poly">Polynomial kernel</option>
+      <option value="bad">Indefinite toy similarity</option>
+    </select>
+  </label>
+  <label>Point spread: <span id="ch14-gram-spread-value">1.00</span></label>
+  <input id="ch14-gram-spread" type="range" min="0.35" max="2.00" step="0.05" value="1.00">
+</div>
+<div id="ch14-gram-summary" class="summary-box"></div>
+<div id="ch14-gram-plot" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh14GramPSD({
+    plotId: "ch14-gram-plot",
+    kernelId: "ch14-gram-kernel",
+    spreadId: "ch14-gram-spread",
+    spreadValueId: "ch14-gram-spread-value",
+    summaryId: "ch14-gram-summary"
+  });
+});
+</script>
+:::
+
+A negative eigenvalue means the matrix is not positive semidefinite. That finite sample already disproves the candidate as a valid PSD kernel on the whole domain.
+
+## 14.15 The RKHS norm as complexity
+
+In a finite-dimensional feature space, suppose
+$$
+f(x)=w^T\phi(x).
+$$
+The norm
+$$
+\|w\|^2
+$$
+measures the size of the coefficient vector. A small norm usually means the model does not use extreme directions in feature space.
+
+In an RKHS, the analogous quantity is
+$$
+\|f\|_{\mathcal H_K}^2.
+$$
+This norm is not simply the $L^2$ magnitude of the function. It is determined by the kernel and often encodes smoothness.
+
+For the Gaussian kernel, functions with smaller RKHS norm are highly regular. Rapid oscillations typically require a larger RKHS norm. For splines, the penalty may correspond to integrated squared derivatives such as
+$$
+\int (f''(x))^2\,dx.
+$$
+This connects RKHS theory to the smoothing-spline and regularization ideas from earlier chapters.
+
+A regularized empirical-risk problem in an RKHS has the form
+$$
+\min_{f\in\mathcal H_K}
+\sum_{i=1}^n L(y_i,f(x_i)) + \lambda \|f\|_{\mathcal H_K}^2.
+$$
+The parameter $\lambda$ controls the tradeoff between data fit and function complexity.
+
+## 14.16 Representer theorem
+
+The representer theorem is the key computational result.
+
+::: {.theory-box}
+**Representer theorem.** Suppose the objective depends on $f$ only through the fitted values
+$$
+f(x_1),\ldots,f(x_n)
+$$
+and a nondecreasing function of the RKHS norm $\|f\|_{\mathcal H}$. Then the minimizer has the form
+$$
+\hat f(x)=\sum_{i=1}^n \alpha_i K(x_i,x).
+$$
+:::
+
+This is remarkable because the search space $\mathcal H$ may be infinite-dimensional, but the solution lies in the span of $n$ kernel sections.
+
+For squared-error loss, kernel ridge regression solves
+$$
+\min_{f\in\mathcal H_K}
+\sum_{i=1}^n (y_i-f(x_i))^2+\lambda\|f\|_{\mathcal H_K}^2.
+$$
+By the representer theorem,
+$$
+f(x)=\sum_{j=1}^n \alpha_jK(x_j,x).
+$$
+Let $K$ denote the $n\times n$ Gram matrix. The vector of fitted values is
+$$
+\hat y=K\alpha.
+$$
+The RKHS norm of the expansion is
+$$
+\|f\|_{\mathcal H_K}^2=\alpha^TK\alpha.
+$$
+Therefore the finite problem is
+$$
+\min_{\alpha\in\mathbb R^n}
+\|y-K\alpha\|^2+\lambda\alpha^TK\alpha.
+$$
+The solution satisfies
+$$
+(K+\lambda I)\alpha=y,
+$$
+so
+$$
+\hat\alpha=(K+\lambda I)^{-1}y.
+$$
+
+::: {.note}
+Some authors place constants differently and obtain $(K+n\lambda I)^{-1}y$. The difference comes from whether the empirical loss is written as a sum or as an average.
+:::
+
+## 14.17 Interactive module: RKHS regularization
+
+The next module shows a simple kernel ridge regression fit. Changing $\lambda$ controls the RKHS norm penalty; changing the kernel length scale controls locality.
+
+::: {.interactive-card}
+<div class="controls">
+  <label>$\log_{10}(\lambda)$: <span id="ch14-krr-lambda-value">-1.00</span></label>
+  <input id="ch14-krr-lambda" type="range" min="-4" max="1" step="0.10" value="-1">
+  <label>RBF length scale $\ell$: <span id="ch14-krr-ell-value">0.50</span></label>
+  <input id="ch14-krr-ell" type="range" min="0.15" max="1.50" step="0.05" value="0.50">
+</div>
+<div id="ch14-krr-summary" class="summary-box"></div>
+<div id="ch14-krr-plot" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh14KRRNormDemo({
+    plotId: "ch14-krr-plot",
+    lambdaId: "ch14-krr-lambda",
+    lambdaValueId: "ch14-krr-lambda-value",
+    ellId: "ch14-krr-ell",
+    ellValueId: "ch14-krr-ell-value",
+    summaryId: "ch14-krr-summary"
+  });
+});
+</script>
+:::
+
+Small $\lambda$ fits the training data closely, but may create a large RKHS norm. Large $\lambda$ shrinks the function toward zero and gives a smoother, more regular fit. This is the same bias-variance tradeoff from earlier chapters, now expressed in Hilbert-space language.
+
+## 14.18 Kernel algebra: building new kernels
+
+Valid kernels can be combined to form new valid kernels. If $K_1$ and $K_2$ are positive semidefinite kernels and $a,b\ge 0$, then
+$$
+aK_1+bK_2
+$$
+is positive semidefinite.
+
+The product
+$$
+K_1K_2
+$$
+defined by
+$$
+(K_1K_2)(x,z)=K_1(x,z)K_2(x,z)
+$$
+is also positive semidefinite.
+
+If $\phi:\mathcal X\to\mathcal Z$ and $K$ is a kernel on $\mathcal Z$, then
+$$
+\tilde K(x,z)=K(\phi(x),\phi(z))
+$$
+is a kernel on $\mathcal X$.
+
+These closure properties are useful for kernel design. For example, a model can combine:
+
+- a linear kernel for global trend;
+- an RBF kernel for smooth local variation;
+- a periodic kernel for seasonal structure;
+- a categorical kernel for group membership.
+
+Kernel design is therefore a way to encode prior beliefs about functions.
+
+## 14.19 Common kernels and their modeling meanings
+
+### Linear kernel
+
+$$
+K(x,z)=x^Tz.
+$$
+
+This produces ordinary linear models in the original feature space. It is appropriate when linear structure is the main signal.
+
+### Polynomial kernel
+
+$$
+K(x,z)=(c+x^Tz)^m.
+$$
+
+This corresponds to polynomial feature interactions up to degree $m$. It can model nonlinear algebraic interactions but may grow quickly with input magnitude.
+
+### Gaussian/RBF kernel
+
+$$
+K(x,z)=\exp\left(-\frac{\|x-z\|^2}{2\ell^2}\right).
+$$
+
+This kernel encodes smooth local similarity. The length scale $\ell$ controls how quickly similarity decays with distance.
+
+### Laplace kernel
+
+$$
+K(x,z)=\exp\left(-\frac{\|x-z\|}{\ell}\right).
+$$
+
+This kernel is also local but less smooth than the Gaussian kernel.
+
+### Periodic kernel
+
+For one-dimensional periodic inputs,
+$$
+K(x,z)=\exp\left(-\frac{2\sin^2(\pi |x-z|/p)}{\ell^2}\right).
+$$
+
+This kernel favors functions with period $p$.
+
+Choosing a kernel is choosing a geometry for the data and a smoothness class for the function.
+
+## 14.20 Python example: Gram matrices and PSD checks
+
+```{python}
+#| label: ch14-python-gram-psd
+#| echo: true
+#| warning: false
+#| message: false
+
+import numpy as np
+
+X = np.linspace(-2, 2, 6)[:, None]
+
+def rbf_kernel(X, Z, ell=0.8):
+    X2 = np.sum(X**2, axis=1)[:, None]
+    Z2 = np.sum(Z**2, axis=1)[None, :]
+    sqdist = X2 + Z2 - 2 * X @ Z.T
+    return np.exp(-sqdist / (2 * ell**2))
+
+K = rbf_kernel(X, X, ell=0.8)
+eigvals = np.linalg.eigvalsh(K)
+
+print(np.round(K, 3))
+print("eigenvalues:", np.round(eigvals, 6))
+print("PSD up to numerical tolerance:", np.all(eigvals > -1e-10))
+```
+
+A valid kernel must produce nonnegative eigenvalues for every finite dataset. In computation, small negative values such as $-10^{-12}$ may appear because of floating-point roundoff.
+
+## 14.21 Python example: kernel ridge regression from scratch
+
+```{python}
+#| label: ch14-python-krr
+#| echo: true
+#| warning: false
+#| message: false
+
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.metrics import mean_squared_error
+
+rng = np.random.default_rng(7339)
+
+n = 28
+X_train = np.sort(rng.uniform(-3, 3, size=n))[:, None]
+y_train = np.sin(1.8 * X_train[:, 0]) + 0.25 * X_train[:, 0] + rng.normal(0, 0.25, size=n)
+X_grid = np.linspace(-3.5, 3.5, 300)[:, None]
+
+def rbf_kernel(X, Z, ell=0.55):
+    X2 = np.sum(X**2, axis=1)[:, None]
+    Z2 = np.sum(Z**2, axis=1)[None, :]
+    sqdist = X2 + Z2 - 2 * X @ Z.T
+    return np.exp(-sqdist / (2 * ell**2))
+
+def kernel_ridge_predict(X_train, y_train, X_test, ell=0.55, lam=0.1):
+    K = rbf_kernel(X_train, X_train, ell=ell)
+    alpha = np.linalg.solve(K + lam * np.eye(len(X_train)), y_train)
+    K_test = rbf_kernel(X_test, X_train, ell=ell)
+    return K_test @ alpha, alpha
+
+for lam in [1e-3, 1e-1, 1.0]:
+    y_grid, alpha = kernel_ridge_predict(X_train, y_train, X_grid, ell=0.55, lam=lam)
+    print(f"lambda={lam: .3g}, alpha norm={np.linalg.norm(alpha):.3f}")
+
+plt.figure(figsize=(8, 4.8))
+plt.scatter(X_train[:, 0], y_train, label="training data")
+for lam in [1e-3, 1e-1, 1.0]:
+    y_grid, _ = kernel_ridge_predict(X_train, y_train, X_grid, ell=0.55, lam=lam)
+    plt.plot(X_grid[:, 0], y_grid, label=f"lambda={lam:g}")
+plt.xlabel("x")
+plt.ylabel("prediction")
+plt.title("Kernel ridge regression with an RBF kernel")
+plt.legend()
+plt.show()
+```
+
+The solution always has the form
+$$
+\hat f(x)=\sum_{i=1}^n\alpha_iK(x_i,x),
+$$
+so prediction at a new point uses similarities to the training inputs.
+
+## 14.22 Python example: kernel sections as basis functions
+
+```{python}
+#| label: ch14-python-kernel-sections
+#| echo: true
+#| warning: false
+#| message: false
+
+centers = np.array([-2.0, -0.5, 1.0, 2.25])[:, None]
+grid = np.linspace(-3, 3, 400)[:, None]
+Phi = rbf_kernel(grid, centers, ell=0.45)
+
+plt.figure(figsize=(8, 4.8))
+for j, c in enumerate(centers[:, 0]):
+    plt.plot(grid[:, 0], Phi[:, j], label=f"K({c:.1f}, x)")
+plt.xlabel("x")
+plt.ylabel("kernel value")
+plt.title("Kernel sections act like localized basis functions")
+plt.legend()
+plt.show()
+```
+
+In the finite expansion
+$$
+f(x)=\sum_{i=1}^n \alpha_i K(x_i,x),
+$$
+the functions $K(x_i,\cdot)$ behave like data-adaptive basis functions centered at training points.
+
+## 14.23 Python example: comparing kernels
+
+```{python}
+#| label: ch14-python-compare-kernels
+#| echo: true
+#| warning: false
+#| message: false
+
+from sklearn.kernel_ridge import KernelRidge
+from sklearn.model_selection import train_test_split
+
+X = rng.uniform(-3, 3, size=(160, 1))
+y = np.sin(1.8 * X[:, 0]) + 0.25 * X[:, 0] + rng.normal(0, 0.3, size=160)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.35, random_state=7339)
+
+models = {
+    "linear": KernelRidge(alpha=0.1, kernel="linear"),
+    "polynomial degree 3": KernelRidge(alpha=0.1, kernel="polynomial", degree=3, coef0=1),
+    "RBF": KernelRidge(alpha=0.1, kernel="rbf", gamma=1 / (2 * 0.6**2)),
+}
+
+for name, model in models.items():
+    model.fit(X_tr, y_tr)
+    pred = model.predict(X_te)
+    mse = mean_squared_error(y_te, pred)
+    print(f"{name:20s} test MSE = {mse:.4f}")
+```
+
+This example previews Chapter 15. Different kernels define different geometries and therefore different inductive biases.
+
+## 14.24 AI-assisted learning box
+
+::: {.ai-box}
+**AI prompt 1: Explain the hierarchy.**  
+Explain the difference between a metric space, normed vector space, inner-product space, Hilbert space, and RKHS. For each level, state what extra structure is added.
+
+**AI prompt 2: Check a kernel.**  
+Given a candidate function $K(x,z)$, ask an AI assistant to test whether it is symmetric and whether its Gram matrix is positive semidefinite on several small finite samples. Then verify the conclusion mathematically or numerically.
+
+**AI prompt 3: Reproducing property.**  
+Ask for a step-by-step explanation of why $f(x)=\langle f,K(x,\cdot)\rangle_{\mathcal H}$ implies $K(x,z)=\langle K(x,\cdot),K(z,\cdot)\rangle_{\mathcal H}$. Check each equality yourself.
+
+**AI prompt 4: Debug kernel ridge regression.**  
+Give the AI assistant your kernel ridge regression code and ask it to check dimensions of $K$, $\alpha$, $y$, and $K_{\text{test}}$. Require it to identify whether you used $K(X_{\text{test}},X_{\text{train}})$ or $K(X_{\text{train}},X_{\text{test}})$.
+:::
+
+AI can be very helpful for algebraic checking, but it often blurs important distinctions between a kernel, a feature map, and a covariance function. Always verify definitions.
+
+## 14.25 Exercises
+
+### Exercise 1: Metric, norm, inner product
+
+For each function below, determine whether it is a metric, norm, or inner product where appropriate.
+
+1. $d(x,z)=|x-z|$ on $\mathbb R$.
+2. $\|x\|_1=\sum_j |x_j|$ on $\mathbb R^d$.
+3. $\langle x,z\rangle=x^TAz$ where $A$ is symmetric positive definite.
+4. $\langle x,z\rangle=x^TAz$ where $A$ is symmetric but has a negative eigenvalue.
+
+### Exercise 2: Polynomial feature map
+
+Find an explicit feature map for
+$$
+K(x,z)=(1+xz)^3
+$$
+for one-dimensional inputs. Include the correct scaling constants.
+
+### Exercise 3: Gram matrix PSD check
+
+Let
+$$
+K(x,z)=\cos(x-z).
+$$
+For points $x_1,\ldots,x_n$, show that the Gram matrix is positive semidefinite by writing the kernel as an inner product of a two-dimensional feature map.
+
+### Exercise 4: Reproducing property
+
+Assume $\mathcal H$ is an RKHS with kernel $K$. Prove that
+$$
+K(x,z)=K(z,x).
+$$
+Then prove that
+$$
+\sum_{i,j}c_ic_jK(x_i,x_j)\ge 0.
+$$
+
+### Exercise 5: Representer theorem intuition
+
+Let $M=\operatorname{span}\{K_{x_1},\ldots,K_{x_n}\}$. Decompose any $f\in\mathcal H$ as
+$$
+f=f_M+f_\perp,
+$$
+where $f_M\in M$ and $f_\perp\perp M$. Show that
+$$
+f(x_i)=f_M(x_i)
+$$
+for every training point $x_i$. Explain why the perpendicular component can only increase the RKHS norm without improving training fit.
+
+### Exercise 6: Kernel ridge regression
+
+Starting from
+$$
+\min_{\alpha}\|y-K\alpha\|^2+\lambda\alpha^TK\alpha,
+$$
+derive
+$$
+(K+\lambda I)\alpha=y.
+$$
+State any assumptions needed when multiplying by or inverting $K$.
+
+## 14.26 Mini-project: design and test a kernel
+
+Choose a dataset where nonlinear structure is plausible. Examples include:
+
+- a synthetic two-moons or circles dataset;
+- a tabular regression dataset with nonlinear trends;
+- a biological or finance dataset with smooth nonlinear dependence;
+- a small image-feature dataset.
+
+Your project should include:
+
+1. A baseline linear model.
+2. At least two kernels, such as polynomial and RBF.
+3. Cross-validation over regularization and kernel hyperparameters.
+4. A Gram-matrix eigenvalue check for at least one custom kernel.
+5. A discussion of what the RKHS norm or regularization parameter is controlling.
+6. A short explanation of why your chosen kernel is appropriate for the data.
+
+## 14.27 Summary
+
+This chapter introduced RKHS as the mathematical foundation of kernel methods.
+
+The most important points are:
+
+- A Hilbert space is a complete inner-product space.
+- An RKHS is a Hilbert space of functions where point evaluation is continuous.
+- The reproducing property is
+  $$
+  f(x)=\langle f,K(x,\cdot)\rangle_{\mathcal H}.
+  $$
+- A valid kernel is symmetric and positive semidefinite.
+- Kernel values are inner products in an implicit feature space.
+- The RKHS norm acts as a complexity penalty.
+- The representer theorem reduces many infinite-dimensional learning problems to finite-dimensional kernel expansions.
+
+In Chapter 15, we use this machinery directly for kernel ridge regression, kernel logistic regression, radial basis functions, and nonlinear classification.

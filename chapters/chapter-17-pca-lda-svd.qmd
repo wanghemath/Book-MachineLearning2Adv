@@ -1,0 +1,848 @@
+---
+title: "Chapter 17. Linear Dimension Reduction: PCA, LDA, and SVD"
+---
+
+::: {.hero-box}
+**Part:** Latent Variables, Dimension Reduction, and Representation Learning  
+**Chapter goal:** Dimension reduction replaces high-dimensional observations by lower-dimensional coordinates that preserve useful structure. This chapter develops singular value decomposition, principal component analysis, explained variance, low-rank reconstruction, and linear discriminant analysis as supervised dimension reduction.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain the goals and risks of dimension reduction in statistical learning.
+2. Use the singular value decomposition to factor a centered data matrix.
+3. Derive principal component analysis from variance maximization and reconstruction-error minimization.
+4. Compute principal component scores, loadings, explained variance, and low-rank approximations.
+5. Interpret PCA geometrically as an orthogonal rotation followed by truncation.
+6. Distinguish unsupervised PCA from supervised linear discriminant analysis.
+7. Derive the Fisher LDA projection from between-class and within-class scatter matrices.
+8. Use PCA and LDA for visualization, preprocessing, compression, denoising, and classification.
+9. Recognize failure modes: scaling sensitivity, nonlinear manifolds, outliers, and label-ignorant projections.
+10. Use AI tools to check matrix derivations, debug implementations, and design responsible dimension-reduction experiments.
+
+::: {.note}
+Your continuous latent-variable notes introduce dimension reduction as the process of combining high-dimensional information in $\mathbb R^d$ into lower-dimensional representations in $\mathbb R^k$, with projection methods and manifold learning as two major strategies. This chapter focuses on the linear projection branch: SVD, PCA, and LDA.
+:::
+
+## 17.1 Why dimension reduction?
+
+A dataset with $n$ observations and $d$ features can be written as a matrix
+$$
+X =
+\begin{bmatrix}
+- & x_1^T & -\\
+& \vdots & \\
+- & x_n^T & -
+\end{bmatrix}
+\in \mathbb R^{n\times d},
+$$
+where each row $x_i\in\mathbb R^d$ is one observation.
+
+When $d$ is large, learning can become difficult:
+
+- distance-based methods become unstable;
+- visualization is impossible directly;
+- noise and redundancy may dominate useful signal;
+- computation becomes expensive;
+- fitted models may overfit when $d$ is large relative to $n$.
+
+Dimension reduction seeks a map
+$$
+T:\mathbb R^d\to \mathbb R^k,
+\qquad k\ll d,
+$$
+so that the reduced vector
+$$
+z_i=T(x_i)
+$$
+preserves important information.
+
+In this chapter, $T$ will be **linear**:
+$$
+z_i = W^T(x_i-\bar x),
+\qquad W\in\mathbb R^{d\times k}.
+$$
+The columns of $W$ define directions in feature space. Projecting onto these directions gives the low-dimensional representation.
+
+::: {.theory-box}
+**Linear dimension reduction template.** Choose an orthonormal matrix
+$$
+W = [w_1,\ldots,w_k],
+\qquad W^TW=I_k.
+$$
+The reduced coordinate of a centered observation $x$ is
+$$
+z=W^Tx\in\mathbb R^k,
+$$
+and its rank-$k$ reconstruction is
+$$
+\hat x = WW^Tx.
+$$
+The matrix $P_W=WW^T$ is the orthogonal projection onto $\operatorname{span}\{w_1,\ldots,w_k\}$.
+:::
+
+The central question is: **which directions should we keep?**
+
+PCA answers using variance. LDA answers using labels.
+
+## 17.2 Centering and scaling
+
+PCA and LDA are sensitive to preprocessing. Usually we center the features:
+$$
+\tilde x_i=x_i-\bar x,
+\qquad
+\bar x = \frac1n\sum_{i=1}^n x_i.
+$$
+Let $X_c$ denote the centered data matrix. Its columns have sample mean zero.
+
+When features are measured in different units, one often standardizes:
+$$
+x_{ij}^{\mathrm{std}} = \frac{x_{ij}-\bar x_j}{s_j},
+$$
+where $s_j$ is the sample standard deviation of feature $j$.
+
+::: {.note}
+PCA on the covariance matrix emphasizes variables with large variance. PCA on the correlation matrix is equivalent to PCA after standardizing all variables. The correct choice is scientific, not automatic. If units are meaningful and comparable, covariance PCA may be appropriate. If units are arbitrary or very different, standardization is often safer.
+:::
+
+## 17.3 Singular value decomposition
+
+The singular value decomposition is the algebraic engine behind PCA.
+
+Let
+$$
+X_c\in\mathbb R^{n\times d}
+$$
+be centered. Its SVD is
+$$
+X_c = U\Sigma V^T,
+$$
+where
+$$
+U^TU=I,
+\qquad
+V^TV=I,
+$$
+and
+$$
+\Sigma = \operatorname{diag}(\sigma_1,\ldots,\sigma_r),
+\qquad
+\sigma_1\ge \sigma_2\ge\cdots\ge\sigma_r>0,
+$$
+with $r=\operatorname{rank}(X_c)$.
+
+The columns of $V$ are right singular vectors. They live in feature space $\mathbb R^d$. The columns of $U$ are left singular vectors. They live in observation space $\mathbb R^n$.
+
+The sample covariance matrix is
+$$
+S = \frac{1}{n-1}X_c^TX_c.
+$$
+Using the SVD,
+$$
+X_c^TX_c
+= (U\Sigma V^T)^T(U\Sigma V^T)
+= V\Sigma^T U^TU\Sigma V^T
+= V\Sigma^2V^T.
+$$
+Thus
+$$
+S = V\left(\frac{\Sigma^2}{n-1}\right)V^T.
+$$
+So the right singular vectors of $X_c$ are the eigenvectors of the sample covariance matrix, and the covariance eigenvalues are
+$$
+\lambda_j = \frac{\sigma_j^2}{n-1}.
+$$
+
+::: {.theory-box}
+**PCA from SVD.** If
+$$
+X_c=U\Sigma V^T,
+$$
+then the principal directions are the columns $v_1,\ldots,v_r$ of $V$. The variance of the data along $v_j$ is
+$$
+\lambda_j=\frac{\sigma_j^2}{n-1}.
+$$
+:::
+
+### Python example: SVD and covariance eigenvectors
+
+```{python}
+#| label: ch17-svd-covariance
+#| fig-cap: "PCA directions from the SVD of a centered data matrix."
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+A = np.array([[2.5, 1.4], [0.2, 0.7]])
+Z = rng.normal(size=(250, 2))
+X = Z @ A.T + np.array([1.0, -0.5])
+Xc = X - X.mean(axis=0)
+
+U, s, Vt = np.linalg.svd(Xc, full_matrices=False)
+V = Vt.T
+cov = Xc.T @ Xc / (len(Xc) - 1)
+vals, vecs = np.linalg.eigh(cov)
+order = vals.argsort()[::-1]
+vals, vecs = vals[order], vecs[:, order]
+
+print("Singular values:", np.round(s, 3))
+print("Covariance eigenvalues from SVD:", np.round(s**2 / (len(Xc) - 1), 3))
+print("Covariance eigenvalues directly:", np.round(vals, 3))
+
+plt.figure(figsize=(6, 5))
+plt.scatter(Xc[:, 0], Xc[:, 1], s=14, alpha=0.6)
+origin = np.zeros(2)
+for j in range(2):
+    direction = V[:, j]
+    length = 2 * np.sqrt(s[j]**2 / (len(Xc) - 1))
+    plt.arrow(0, 0, length * direction[0], length * direction[1],
+              width=0.015, head_width=0.12, length_includes_head=True)
+plt.axis("equal")
+plt.xlabel("centered feature 1")
+plt.ylabel("centered feature 2")
+plt.title("Principal directions from right singular vectors")
+plt.show()
+```
+
+## 17.4 PCA as variance maximization
+
+Let $X_c$ be centered. For a unit vector $w\in\mathbb R^d$, the projected data are
+$$
+z_i=w^Tx_i.
+$$
+The sample variance of the projected data is
+$$
+\frac{1}{n-1}\sum_{i=1}^n (w^Tx_i)^2
+= w^T\left(\frac{1}{n-1}X_c^TX_c\right)w
+= w^TSw.
+$$
+The first principal component direction solves
+$$
+w_1 = \arg\max_{\|w\|=1} w^TSw.
+$$
+By the Rayleigh quotient theorem, the solution is the eigenvector of $S$ corresponding to the largest eigenvalue $\lambda_1$.
+
+The second principal component solves the same problem subject to being orthogonal to $w_1$:
+$$
+w_2 = \arg\max_{\|w\|=1,\, w\perp w_1} w^TSw.
+$$
+The solution is the second eigenvector of $S$.
+
+Continuing this process gives
+$$
+W_k=[v_1,\ldots,v_k],
+$$
+where $v_j$ is the eigenvector associated with $\lambda_j$.
+
+::: {.theory-box}
+**Variance maximization form of PCA.** PCA chooses the orthonormal directions $v_1,\ldots,v_k$ that maximize the total projected variance:
+$$
+\max_{W^TW=I_k}\operatorname{tr}(W^TSW).
+$$
+The solution is given by the top $k$ eigenvectors of $S$.
+:::
+
+## 17.5 Scores, loadings, and explained variance
+
+The **principal component scores** are the coordinates of the observations in the principal-component basis:
+$$
+Z = X_cV.
+$$
+Using the SVD,
+$$
+Z=X_cV=U\Sigma V^TV=U\Sigma.
+$$
+The $j$th score column is
+$$
+z_j = X_cv_j = \sigma_j u_j.
+$$
+
+The **loadings** are the entries of the vectors $v_j$. They tell how each original feature contributes to a principal direction.
+
+The explained variance ratio for component $j$ is
+$$
+\operatorname{EVR}_j
+=\frac{\lambda_j}{\sum_{\ell=1}^r\lambda_\ell}
+=\frac{\sigma_j^2}{\sum_{\ell=1}^r\sigma_\ell^2}.
+$$
+The cumulative explained variance for the first $k$ components is
+$$
+\operatorname{CEV}(k)=\frac{\sum_{j=1}^k\lambda_j}{\sum_{j=1}^r\lambda_j}.
+$$
+
+::: {.note}
+Explained variance is not the same as predictive usefulness. A low-variance direction can be highly predictive of a response variable. This is one reason supervised dimension reduction methods such as LDA are important.
+:::
+
+## 17.6 PCA as low-rank approximation
+
+The SVD gives the expansion
+$$
+X_c = \sum_{j=1}^r \sigma_j u_jv_j^T.
+$$
+The rank-$k$ truncated SVD is
+$$
+X_k = \sum_{j=1}^k \sigma_j u_jv_j^T
+= U_k\Sigma_kV_k^T.
+$$
+This is the best rank-$k$ approximation to $X_c$ in Frobenius norm:
+$$
+X_k = \arg\min_{\operatorname{rank}(M)\le k}\|X_c-M\|_F^2.
+$$
+Moreover,
+$$
+\|X_c-X_k\|_F^2 = \sum_{j=k+1}^r\sigma_j^2.
+$$
+
+::: {.theory-box}
+**Eckart--Young--Mirsky theorem.** The truncated SVD gives the optimal low-rank approximation:
+$$
+\min_{\operatorname{rank}(M)\le k}\|X_c-M\|_F
+=
+\left(\sum_{j=k+1}^r\sigma_j^2\right)^{1/2}.
+$$
+Thus PCA is not only a coordinate method; it is also the best linear compression method for squared reconstruction error.
+:::
+
+### Python example: reconstruction error
+
+```{python}
+#| label: ch17-reconstruction-error
+#| fig-cap: "Low-rank approximation error from the truncated SVD."
+rng = np.random.default_rng(17)
+n, d = 80, 20
+latent = rng.normal(size=(n, 3))
+loadings = rng.normal(size=(3, d))
+X = latent @ loadings + 0.25 * rng.normal(size=(n, d))
+Xc = X - X.mean(axis=0)
+
+U, s, Vt = np.linalg.svd(Xc, full_matrices=False)
+errors = []
+for k in range(1, d + 1):
+    Xk = U[:, :k] @ np.diag(s[:k]) @ Vt[:k, :]
+    errors.append(np.linalg.norm(Xc - Xk, "fro")**2)
+
+theory_errors = [np.sum(s[k:]**2) for k in range(1, d + 1)]
+print("Max absolute difference between computed and theoretical errors:",
+      np.max(np.abs(np.array(errors) - np.array(theory_errors))))
+
+plt.figure(figsize=(6, 4))
+plt.plot(range(1, d + 1), errors, marker="o")
+plt.xlabel("rank k")
+plt.ylabel("squared reconstruction error")
+plt.title("PCA reconstruction error decreases with rank")
+plt.show()
+```
+
+## 17.7 Interactive module: PCA geometry
+
+The first interactive module shows PCA for two-dimensional centered data. The main axis of the cloud is the first principal component. The shorter axis is the second principal component.
+
+::: {.interactive-card}
+**Interactive module 17.1: PCA as geometry of covariance**
+
+<div class="ml2-control-panel">
+  <label for="ch17-pca-rho"><strong>Correlation:</strong> <span id="ch17-pca-rho-value">0.75</span></label><br>
+  <input id="ch17-pca-rho" type="range" min="-0.95" max="0.95" step="0.05" value="0.75" style="width: 100%;">
+</div>
+<div id="ch17-pca-geometry-plot" class="plotly-demo"></div>
+<p id="ch17-pca-geometry-summary" class="small"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh17PCAGeometry({
+    plotId: "ch17-pca-geometry-plot",
+    rhoId: "ch17-pca-rho",
+    rhoValueId: "ch17-pca-rho-value",
+    summaryId: "ch17-pca-geometry-summary"
+  });
+});
+</script>
+:::
+
+## 17.8 Interactive module: explained variance
+
+The second module shows how quickly the cumulative explained variance can grow when the singular values decay rapidly.
+
+::: {.interactive-card}
+**Interactive module 17.2: Explained variance and component choice**
+
+<div class="ml2-control-panel">
+  <label for="ch17-spectrum-decay"><strong>Spectrum decay:</strong> <span id="ch17-spectrum-decay-value">0.55</span></label><br>
+  <input id="ch17-spectrum-decay" type="range" min="0.10" max="0.90" step="0.05" value="0.55" style="width: 100%;">
+  <br>
+  <label for="ch17-spectrum-k"><strong>Number of components k:</strong> <span id="ch17-spectrum-k-value">3</span></label><br>
+  <input id="ch17-spectrum-k" type="range" min="1" max="12" step="1" value="3" style="width: 100%;">
+</div>
+<div id="ch17-explained-variance-plot" class="plotly-demo"></div>
+<p id="ch17-explained-variance-summary" class="small"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh17ExplainedVariance({
+    plotId: "ch17-explained-variance-plot",
+    decayId: "ch17-spectrum-decay",
+    decayValueId: "ch17-spectrum-decay-value",
+    kId: "ch17-spectrum-k",
+    kValueId: "ch17-spectrum-k-value",
+    summaryId: "ch17-explained-variance-summary"
+  });
+});
+</script>
+:::
+
+## 17.9 Choosing the number of components
+
+There is no universal rule for choosing $k$. Common approaches include:
+
+1. **Cumulative explained variance.** Choose the smallest $k$ such that
+   $$
+   \operatorname{CEV}(k)\ge 0.90
+   $$
+   or another threshold.
+2. **Scree plot.** Look for an elbow in the eigenvalue curve.
+3. **Cross-validation.** Choose $k$ based on downstream predictive performance or reconstruction error.
+4. **Scientific interpretability.** Choose a dimension that produces meaningful components.
+5. **Computational constraints.** Choose $k$ to reduce memory or runtime.
+
+::: {.note}
+For supervised prediction, $k$ should usually be chosen by validation performance in the full pipeline. Choosing $k$ only by explained variance can remove low-variance but predictive directions.
+:::
+
+## 17.10 PCA for denoising
+
+Suppose the data have the approximate form
+$$
+x_i = Wz_i + \epsilon_i,
+$$
+where $z_i\in\mathbb R^k$ is a low-dimensional signal and $\epsilon_i$ is noise. If the signal directions have larger variance than the noise directions, PCA can recover a useful approximation.
+
+The rank-$k$ reconstruction
+$$
+\hat X = X_k = U_k\Sigma_kV_k^T
+$$
+can be viewed as a denoised version of the centered data.
+
+However, PCA denoising can fail when:
+
+- signal variance is small;
+- noise is structured rather than isotropic;
+- outliers dominate the first components;
+- important information is nonlinear or label-specific.
+
+## 17.11 Interactive module: low-rank SVD approximation
+
+The next module displays a synthetic matrix built from several rank-one patterns. Increasing $k$ adds more singular directions to the reconstruction.
+
+::: {.interactive-card}
+**Interactive module 17.3: Low-rank approximation by truncated SVD**
+
+<div class="ml2-control-panel">
+  <label for="ch17-svd-rank"><strong>Rank k:</strong> <span id="ch17-svd-rank-value">2</span></label><br>
+  <input id="ch17-svd-rank" type="range" min="1" max="6" step="1" value="2" style="width: 100%;">
+</div>
+<div id="ch17-svd-approx-plot" class="plotly-demo"></div>
+<p id="ch17-svd-approx-summary" class="small"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh17SVDApprox({
+    plotId: "ch17-svd-approx-plot",
+    rankId: "ch17-svd-rank",
+    rankValueId: "ch17-svd-rank-value",
+    summaryId: "ch17-svd-approx-summary"
+  });
+});
+</script>
+:::
+
+## 17.12 PCA and the curse of dimensionality
+
+PCA is often used before other ML models. If the data approximately concentrate near a $k$-dimensional linear subspace, then PCA can reduce dimension while preserving most geometric structure.
+
+For example, nearest-neighbor methods suffer in high dimensions because distances become less informative. If the original data live near a low-dimensional subspace, PCA may improve both computation and statistical stability.
+
+But PCA is not a cure-all. It finds a **linear** subspace. If the data lie near a nonlinear manifold, methods such as kernel PCA, Isomap, t-SNE, UMAP, or autoencoders may be more appropriate. We return to nonlinear methods in Chapter 19.
+
+## 17.13 PCA for visualization
+
+The two-dimensional PCA plot is one of the most common tools in exploratory data analysis. It projects each observation to
+$$
+(z_{i1},z_{i2})=(v_1^Tx_i,v_2^Tx_i).
+$$
+This can reveal clusters, gradients, outliers, and batch effects.
+
+However, a PCA plot is a **projection**, not the data itself. Apparent separation in a 2D plot can be exaggerated or misleading, and absence of separation in the first two PCs does not imply no structure exists.
+
+### Python example: PCA visualization and classification pipeline
+
+```{python}
+#| label: ch17-pca-pipeline
+#| fig-cap: "PCA used for visualization before supervised learning."
+from sklearn.datasets import load_wine
+from sklearn.preprocessing import StandardScaler
+from sklearn.decomposition import PCA
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.model_selection import cross_val_score
+
+wine = load_wine()
+X, y = wine.data, wine.target
+
+pca2 = make_pipeline(StandardScaler(), PCA(n_components=2))
+Z2 = pca2.fit_transform(X)
+
+plt.figure(figsize=(6, 5))
+for cls in np.unique(y):
+    plt.scatter(Z2[y == cls, 0], Z2[y == cls, 1], s=24, label=wine.target_names[cls])
+plt.xlabel("PC1")
+plt.ylabel("PC2")
+plt.title("Wine data projected onto first two principal components")
+plt.legend()
+plt.show()
+
+baseline = make_pipeline(StandardScaler(), LogisticRegression(max_iter=5000))
+pca_model = make_pipeline(StandardScaler(), PCA(n_components=5), LogisticRegression(max_iter=5000))
+
+print("Baseline CV accuracy:", cross_val_score(baseline, X, y, cv=5).mean())
+print("PCA + logistic CV accuracy:", cross_val_score(pca_model, X, y, cv=5).mean())
+```
+
+## 17.14 Supervised dimension reduction: Linear discriminant analysis
+
+PCA ignores labels. Suppose the data are labeled:
+$$
+\mathcal D=\{(x_i,y_i)\}_{i=1}^n,
+\qquad y_i\in\{1,\ldots,K\}.
+$$
+A direction with large variance may not separate classes. Conversely, a direction with small variance may be highly discriminative.
+
+Linear discriminant analysis chooses directions that separate class means relative to within-class scatter.
+
+For simplicity, first consider two classes. Let
+$$
+\mu_0,\mu_1\in\mathbb R^d
+$$
+be the class means, and let
+$$
+S_W = \sum_{k=0}^1\sum_{i:y_i=k}(x_i-\mu_k)(x_i-\mu_k)^T
+$$
+be the within-class scatter matrix.
+
+Project onto a direction $w$. The projected class means are
+$$
+w^T\mu_0,
+\qquad
+w^T\mu_1,
+$$
+and the projected within-class variance is proportional to
+$$
+w^TS_Ww.
+$$
+Fisher's criterion is
+$$
+J(w)=\frac{(w^T(\mu_1-\mu_0))^2}{w^TS_Ww}.
+$$
+Maximizing this quotient gives
+$$
+w\propto S_W^{-1}(\mu_1-\mu_0),
+$$
+assuming $S_W$ is invertible.
+
+::: {.theory-box}
+**Two-class Fisher LDA.** The discriminant direction is
+$$
+w_{\mathrm{LDA}} = S_W^{-1}(\mu_1-\mu_0),
+$$
+up to scalar multiplication. It points toward class separation after correcting for within-class covariance.
+:::
+
+### Derivation of the two-class LDA direction
+
+Let
+$$
+m=\mu_1-\mu_0.
+$$
+Fisher's criterion is
+$$
+J(w)=\frac{w^Tmm^Tw}{w^TS_Ww}.
+$$
+This is a generalized Rayleigh quotient. The stationary equation is
+$$
+mm^Tw=\lambda S_Ww.
+$$
+Since $mm^Tw=m(m^Tw)$ is proportional to $m$, we get
+$$
+S_Ww\propto m,
+$$
+and therefore
+$$
+w\propto S_W^{-1}m.
+$$
+
+## 17.15 Multiclass LDA
+
+For $K$ classes, define class means $\mu_k$, counts $n_k$, and global mean $\mu$. The within-class scatter is
+$$
+S_W=\sum_{k=1}^K\sum_{i:y_i=k}(x_i-\mu_k)(x_i-\mu_k)^T.
+$$
+The between-class scatter is
+$$
+S_B=\sum_{k=1}^K n_k(\mu_k-\mu)(\mu_k-\mu)^T.
+$$
+Multiclass LDA solves the generalized eigenvalue problem
+$$
+S_Bw=\lambda S_Ww.
+$$
+The number of nonzero discriminant directions is at most
+$$
+K-1,
+$$
+because $S_B$ has rank at most $K-1$.
+
+::: {.theory-box}
+**Multiclass LDA dimension limit.** For $K$ classes, LDA can produce at most $K-1$ discriminant coordinates, even if the original feature dimension $d$ is much larger.
+:::
+
+## 17.16 Interactive module: PCA versus LDA
+
+The next module shows a common failure mode: PCA follows the largest total variance direction, while LDA follows the direction that best separates class means.
+
+::: {.interactive-card}
+**Interactive module 17.4: PCA versus LDA directions**
+
+<div class="ml2-control-panel">
+  <label for="ch17-lda-separation"><strong>Class separation:</strong> <span id="ch17-lda-separation-value">1.50</span></label><br>
+  <input id="ch17-lda-separation" type="range" min="0.30" max="3.00" step="0.10" value="1.50" style="width: 100%;">
+  <br>
+  <label for="ch17-lda-noise"><strong>Vertical noise:</strong> <span id="ch17-lda-noise-value">2.20</span></label><br>
+  <input id="ch17-lda-noise" type="range" min="0.60" max="3.20" step="0.10" value="2.20" style="width: 100%;">
+</div>
+<div id="ch17-pca-vs-lda-plot" class="plotly-demo"></div>
+<p id="ch17-pca-vs-lda-summary" class="small"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh17PCAvsLDA({
+    plotId: "ch17-pca-vs-lda-plot",
+    separationId: "ch17-lda-separation",
+    separationValueId: "ch17-lda-separation-value",
+    noiseId: "ch17-lda-noise",
+    noiseValueId: "ch17-lda-noise-value",
+    summaryId: "ch17-pca-vs-lda-summary"
+  });
+});
+</script>
+:::
+
+## 17.17 PCA vs LDA: conceptual comparison
+
+| Method | Uses labels? | Objective | Maximum output dimension | Typical use |
+|---|---:|---|---:|---|
+| PCA | No | Preserve total variance / minimize reconstruction error | $\min(n-1,d)$ | visualization, compression, denoising, preprocessing |
+| LDA | Yes | Separate class means relative to within-class scatter | $K-1$ | supervised visualization, classification, discriminant features |
+
+PCA answers:
+
+> Which directions explain the most variation in $X$?
+
+LDA answers:
+
+> Which directions best separate the known classes?
+
+These are different questions. Neither dominates the other in all settings.
+
+## 17.18 Python example: LDA from scratch
+
+```{python}
+#| label: ch17-lda-from-scratch
+#| fig-cap: "Two-class Fisher LDA direction compared with the first PCA direction."
+rng = np.random.default_rng(2026)
+n0 = n1 = 120
+cov = np.array([[0.35, 0.05], [0.05, 4.0]])
+X0 = rng.multivariate_normal(mean=[-1.0, 0.0], cov=cov, size=n0)
+X1 = rng.multivariate_normal(mean=[ 1.0, 0.0], cov=cov, size=n1)
+X = np.vstack([X0, X1])
+y = np.array([0] * n0 + [1] * n1)
+Xc = X - X.mean(axis=0)
+
+# PCA direction
+_, _, Vt = np.linalg.svd(Xc, full_matrices=False)
+w_pca = Vt[0]
+
+# LDA direction
+mu0 = X0.mean(axis=0)
+mu1 = X1.mean(axis=0)
+S0 = (X0 - mu0).T @ (X0 - mu0)
+S1 = (X1 - mu1).T @ (X1 - mu1)
+Sw = S0 + S1
+w_lda = np.linalg.solve(Sw, mu1 - mu0)
+w_lda = w_lda / np.linalg.norm(w_lda)
+
+print("PCA direction:", np.round(w_pca, 3))
+print("LDA direction:", np.round(w_lda, 3))
+
+plt.figure(figsize=(6, 5))
+plt.scatter(X0[:, 0], X0[:, 1], s=16, alpha=0.55, label="class 0")
+plt.scatter(X1[:, 0], X1[:, 1], s=16, alpha=0.55, label="class 1")
+center = X.mean(axis=0)
+for w, name in [(w_pca, "PCA"), (w_lda, "LDA")]:
+    t = np.array([-3.0, 3.0])
+    pts = center + np.outer(t, w)
+    plt.plot(pts[:, 0], pts[:, 1], linewidth=3, label=name)
+plt.axis("equal")
+plt.xlabel("feature 1")
+plt.ylabel("feature 2")
+plt.title("PCA follows variance; LDA follows class separation")
+plt.legend()
+plt.show()
+```
+
+## 17.19 LDA as classifier and as dimension reduction
+
+The name LDA is used in two closely related ways.
+
+1. **LDA classifier.** Assume class-conditional Gaussian distributions with a common covariance matrix:
+   $$
+   X\mid Y=k\sim N(\mu_k,\Sigma).
+   $$
+   The Bayes classifier has linear decision boundaries.
+2. **LDA dimension reduction.** Find low-dimensional coordinates that separate classes:
+   $$
+   z=W^Tx.
+   $$
+
+These are connected. Under the common-covariance Gaussian model, the discriminant scores are linear functions of $x$. The dimension-reduction view extracts the subspace in which these discriminant scores vary.
+
+### Python example: scikit-learn PCA and LDA embeddings
+
+```{python}
+#| label: ch17-sklearn-pca-lda
+#| fig-cap: "PCA and LDA projections of the wine data."
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+
+wine = load_wine()
+X, y = wine.data, wine.target
+X_std = StandardScaler().fit_transform(X)
+Z_pca = PCA(n_components=2).fit_transform(X_std)
+Z_lda = LinearDiscriminantAnalysis(n_components=2).fit_transform(X_std, y)
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+for cls in np.unique(y):
+    axes[0].scatter(Z_pca[y == cls, 0], Z_pca[y == cls, 1], s=20, label=wine.target_names[cls])
+    axes[1].scatter(Z_lda[y == cls, 0], Z_lda[y == cls, 1], s=20, label=wine.target_names[cls])
+axes[0].set_title("PCA: unsupervised projection")
+axes[1].set_title("LDA: supervised projection")
+for ax in axes:
+    ax.set_xlabel("coordinate 1")
+    ax.set_ylabel("coordinate 2")
+    ax.legend(title="class")
+plt.tight_layout()
+plt.show()
+```
+
+## 17.20 Numerical and statistical issues
+
+### Scaling
+
+PCA and LDA depend on the coordinate system. If one feature is measured in dollars and another in percentages, covariance PCA may be dominated by the dollar feature. Standardization should be considered carefully.
+
+### Outliers
+
+PCA uses squared reconstruction error, so outliers can strongly affect principal directions. Robust PCA variants replace squared-loss behavior with more robust objectives.
+
+### Small sample, high dimension
+
+When $d>n$, the covariance matrix $S\in\mathbb R^{d\times d}$ is singular. PCA can still be computed by SVD of $X_c$, but LDA may require regularization because $S_W$ may be noninvertible.
+
+A regularized LDA direction can use
+$$
+(S_W+\lambda I)^{-1}(\mu_1-\mu_0)
+$$
+instead of $S_W^{-1}(\mu_1-\mu_0)$.
+
+### Nonlinear structure
+
+If data lie on a curved manifold, a linear projection may not preserve neighborhood geometry. This motivates kernel PCA and nonlinear manifold learning in Chapter 19.
+
+## 17.21 AI-assisted learning box
+
+::: {.ai-box}
+**Use AI as a derivation checker, not as an oracle.**
+
+Try prompts such as:
+
+1. *"Derive PCA from the Rayleigh quotient. Make every constraint explicit and explain why the solution is an eigenvector."*
+2. *"Show that the PCA scores satisfy $Z=X_cV=U\Sigma$. Then explain the meaning of $U$, $\Sigma$, and $V$."*
+3. *"Derive the two-class Fisher LDA direction from the quotient $J(w)=\frac{(w^T(\mu_1-\mu_0))^2}{w^TS_Ww}$."*
+4. *"Give a concrete dataset where PCA fails for classification but LDA succeeds. Explain using covariance and class means."*
+5. *"Review this PCA implementation and check whether centering or scaling was done incorrectly."*
+
+Verification tasks:
+
+- Ask the AI to produce a small numerical example, then compute the SVD yourself in Python.
+- Ask it to distinguish PCA loadings from PCA scores.
+- Ask it to explain why multiclass LDA has at most $K-1$ useful dimensions.
+- Challenge it with a counterexample where the highest-variance component is unrelated to the label.
+:::
+
+## 17.22 Common mistakes
+
+1. **Forgetting to center the data.** PCA without centering can make the mean vector look like a principal direction.
+2. **Confusing observations and features.** Rows are observations; columns are features. Right singular vectors are feature-space directions.
+3. **Interpreting PCA as causal.** Principal components are mathematical directions, not causal mechanisms.
+4. **Choosing $k$ only by explained variance for prediction.** Predictive information may lie in low-variance directions.
+5. **Fitting PCA before train/test split.** PCA should be fit only on training data inside a pipeline to avoid data leakage.
+6. **Using LDA without checking rank.** In high dimensions, $S_W$ may be singular and needs shrinkage or regularization.
+
+## 17.23 Exercises
+
+1. **SVD and covariance.** Let $X_c=U\Sigma V^T$. Prove that the eigenvectors of $X_c^TX_c$ are the columns of $V$ and that the eigenvalues are $\sigma_j^2$.
+
+2. **Variance maximization.** Use Lagrange multipliers to show that maximizing $w^TSw$ subject to $w^Tw=1$ gives the eigenvector equation $Sw=\lambda w$.
+
+3. **Reconstruction error.** Prove that if $X_k=U_k\Sigma_kV_k^T$, then $\|X_c-X_k\|_F^2=\sum_{j>k}\sigma_j^2$.
+
+4. **PCA scores.** Show that the matrix of PCA scores is $Z=U\Sigma$. What is the sample variance of the $j$th score column?
+
+5. **Scaling.** Construct a two-feature dataset where PCA on raw variables and PCA on standardized variables give very different first components.
+
+6. **Two-class LDA.** Starting from Fisher's criterion, derive $w\propto S_W^{-1}(\mu_1-\mu_0)$.
+
+7. **Multiclass LDA.** Explain why $\operatorname{rank}(S_B)\le K-1$.
+
+8. **PCA failure for classification.** Simulate a dataset where the label is determined by a low-variance direction. Compare PCA and LDA projections.
+
+9. **Data leakage.** Explain why fitting PCA on the entire dataset before cross-validation can bias model evaluation.
+
+10. **Project extension.** Compare PCA, LDA, and a nonlinear embedding method on a multiclass dataset. Discuss what each method preserves and what it loses.
+
+## 17.24 Mini project prompt
+
+::: {.lab-box}
+**Mini project: PCA vs LDA for supervised learning.**
+
+Choose a multiclass dataset with at least ten features. Build three pipelines:
+
+1. standardized logistic regression or nearest-neighbor classifier on original features;
+2. standardized PCA followed by the same classifier;
+3. standardized LDA features followed by the same classifier.
+
+Report:
+
+- cross-validated accuracy;
+- number of reduced dimensions;
+- explained variance for PCA;
+- class separation plots for PCA and LDA;
+- whether dimension reduction improved interpretability, computation, or performance.
+
+Conclude with a short discussion of whether the dominant variation in the feature matrix was aligned with the label structure.
+:::
+
+## 17.25 Chapter summary
+
+SVD decomposes a data matrix into orthogonal observation directions, singular values, and orthogonal feature directions. PCA uses this decomposition to find directions of maximum variance and optimal low-rank reconstruction. The explained variance ratios quantify how much total variance each component captures. LDA uses labels and instead seeks directions that maximize between-class separation relative to within-class scatter. PCA is unsupervised and useful for compression, denoising, and visualization; LDA is supervised and useful for discriminant representation. Both are linear methods, and both should be used inside proper training pipelines to avoid leakage.
+
+## References
+
+- @hastie2009elements, Chapters 3, 4, and 14.
+- @bishop2006pattern, Chapters 4 and 12.
+- @murphy2012probabilistic, Chapters 12 and 14.

@@ -1,0 +1,57 @@
+---
+title: "References"
+subtitle: "Core books, papers, and software references for advanced machine learning theory"
+nocite: '@*'
+---
+
+This page collects the main references for *Advanced Machine Learning and Statistical Learning Theory*. The list is intentionally organized around the structure of the book: statistical learning foundations, generalized models, Bayesian inference, Monte Carlo and MCMC, RKHS and kernel methods, Gaussian processes, latent-variable models, topological data analysis, graphical models, reinforcement learning, causal inference, and computational tools.
+
+## How to use these references
+
+For most chapters, students should treat the lecture notes and interactive examples as the primary reading. The references below are for deeper study, project work, and paper reading. A good workflow is:
+
+1. read the chapter first;
+2. run the Python lab;
+3. use the references to answer one deeper question;
+4. summarize the mathematical assumptions, computational method, and limitations of the model.
+
+## General statistical learning and machine learning theory
+
+The broad foundations of statistical learning, model complexity, bias-variance tradeoff, empirical risk, VC dimension, regularization, and cross-validation are supported by @hastie2009elements, @james2021introduction, @shalev2014understanding, @vapnik1998statistical, and @devroye1996probabilistic. The probabilistic-machine-learning viewpoint used throughout the book is developed in @bishop2006pattern, @murphy2012probabilistic, @murphy2022probabilistic, and @murphy2023advanced.
+
+## Generalized linear, additive, and smoothing models
+
+The chapters on OLS assumptions, exponential families, GLMs, Poisson regression, splines, GAMs, and kernel smoothing draw on @mccullagh1989generalized, @wood2017generalized, @hastie1986generalized, @ruppert2003semiparametric, @silverman1986density, and @fan1996local.
+
+## Bayesian inference, Monte Carlo, and MCMC
+
+The Bayesian chapters use the posterior-as-updated-distribution viewpoint from @gelman2013bayesian and the probabilistic ML texts @murphy2012probabilistic, @murphy2022probabilistic, and @murphy2023advanced. The Monte Carlo and MCMC chapters are supported by @robert2004monte, @brooks2011handbook, @diaconis2009mcmc, @metropolis1953equation, @hastings1970monte, @geman1984stochastic, and @hoffman2014nuts.
+
+## RKHS, kernel methods, and Gaussian processes
+
+The functional-analytic foundation for kernels begins with @aronszajn1950theory. Kernel methods and support-vector-machine theory are developed in @scholkopf2002learning, @shawe2004kernel, and @steinwart2008support. Gaussian processes are treated in @rasmussen2006gaussian.
+
+## Dimension reduction, latent variables, and manifold learning
+
+The PCA and latent-variable chapters draw on @jolliffe2002principal, @jolliffe2016principal, @tipping1999probabilistic, and @hyvarinen2001independent. Kernel PCA and manifold learning are supported by @scholkopf1998nonlinear, @tenenbaum2000global, @roweis2000nonlinear, @vandermaaten2008visualizing, and @mcinnes2018umap.
+
+## Topological data analysis
+
+The TDA chapter is supported by @carlsson2009topology, @edelsbrunner2010computational, @ghrist2008barcodes, and @chazal2021introduction.
+
+## Graphical models, reinforcement learning, and causal inference
+
+The graphical-model chapter uses @koller2009probabilistic. The MDP and reinforcement-learning chapter uses @puterman1994markov and @sutton2018reinforcement. The causal-inference and A/B-testing chapter uses @pearl2009causality, @hernan2020causal, and @imbens2015causal.
+
+## AI and computational tools
+
+The AI-assisted and computational components of the book are supported by @goodfellow2016deep, @pedregosa2011scikit, @seabold2010statsmodels, @plotly2015plotly, and @quarto2024.
+
+## Course notes
+
+The course is based on the MATH 7339 lecture notes and interactive materials developed for this book; see @wang2026math7339notes.
+
+## Bibliography
+
+::: {#refs}
+:::

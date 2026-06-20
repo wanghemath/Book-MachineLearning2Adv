@@ -1,0 +1,16 @@
+numpy
+pandas
+scipy
+matplotlib
+scikit-learn
+statsmodels
+plotly
+jupyter
+notebook
+seaborn
+pymc
+arviz
+networkx
+umap-learn
+ripser
+persim

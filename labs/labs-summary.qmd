@@ -1,0 +1,122 @@
+---
+title: "Python Labs and Google Colab"
+subtitle: "MATH 7339 Advanced Machine Learning and Statistical Learning Theory II"
+---
+
+# Python Labs and Google Colab
+
+Each chapter has a companion Jupyter notebook. The notebooks are designed for independent study: students should run the code, modify the parameters, answer the prompts, and connect the computation back to the mathematical theory in the chapter.
+
+The **local notebook** links open the `.ipynb` files included with this Quarto book. The **Open in Colab** links open the same notebooks from the GitHub repository:
+
+<https://github.com/wanghemath/Book-MachineLearning2Adv>
+
+These Colab links assume the repository branch is `main` and that the notebooks are stored in the `labs/` folder. If the repository branch is changed later, replace `main` in the links with the new branch name.
+
+## How students should use the labs
+
+1. Open the chapter lab in Google Colab.
+2. Select **File $\to$ Save a copy in Drive** before editing.
+3. Run the notebook from top to bottom.
+4. Change at least one model, hyperparameter, simulation setting, or dataset.
+5. Write short mathematical explanations for the observed behavior.
+6. Use AI tools only for explanation, debugging, and checking; do not submit unverified AI-generated code or text.
+
+A useful mindset is that every lab should connect three views of the same idea:
+
+$$
+\text{mathematical model} \quad \longleftrightarrow \quad
+\text{computational algorithm} \quad \longleftrightarrow \quad
+\text{statistical behavior on data}.
+$$
+
+## Colab setup cell
+
+Most notebooks use standard scientific Python packages. In Colab, students can start with this setup cell when needed:
+
+```python
+# Common setup for MATH 7339 labs
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+from scipy import stats, linalg, optimize
+from sklearn.model_selection import train_test_split, KFold, cross_val_score
+from sklearn.preprocessing import StandardScaler, PolynomialFeatures, SplineTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LinearRegression, Ridge, LogisticRegression, PoissonRegressor
+from sklearn.metrics import mean_squared_error, accuracy_score, roc_auc_score
+
+np.set_printoptions(precision=4, suppress=True)
+plt.rcParams["figure.figsize"] = (7, 4)
+```
+
+Optional packages for specialized labs:
+
+```python
+# Optional packages for selected labs
+# !pip install statsmodels ripser persim umap-learn
+```
+
+## Lab directory
+
+| Lab | Topic | Local | Google Colab | Main computational focus |
+|---:|---|---|---|---|
+| 01 | Advanced Statistical Learning | [Local notebook](lab-01-advanced-statistical-learning.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-01-advanced-statistical-learning.ipynb) | Learning algorithms, risk, ERM, Bayes prediction, model classes |
+| 02 | Bias--Variance and Curse of Dimensionality | [Local notebook](lab-02-bias-variance-curse-dimensionality.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-02-bias-variance-curse-dimensionality.ipynb) | Bias--variance simulation, polynomial regression, nearest-neighbor geometry |
+| 03 | Model Complexity and Generalization | [Local notebook](lab-03-model-complexity-generalization.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-03-model-complexity-generalization.ipynb) | Degrees of freedom, ridge shrinkage, CV, AIC/BIC, VC intuition |
+| 04 | OLS Assumptions and Diagnostics | [Local notebook](lab-04-ols-assumptions-diagnostics.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-04-ols-assumptions-diagnostics.ipynb) | OLS from scratch, residuals, leverage, diagnostics, robust standard errors |
+| 05 | Exponential Families and GLMs | [Local notebook](lab-05-exponential-families-glms.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-05-exponential-families-glms.ipynb) | Bernoulli/Poisson/Gaussian GLMs, likelihood, score, Newton/IRLS |
+| 06 | Poisson and Count Models | [Local notebook](lab-06-poisson-count-models.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-06-poisson-count-models.ipynb) | Poisson regression, offsets, deviance, overdispersion, negative binomial ideas |
+| 07 | Splines and Regularization | [Local notebook](lab-07-splines-regularization.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-07-splines-regularization.ipynb) | Spline bases, penalized regression, effective degrees of freedom |
+| 08 | Generalized Additive Models | [Local notebook](lab-08-generalized-additive-models.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-08-generalized-additive-models.ipynb) | Additive smooths, backfitting, spline GLMs, interpretability |
+| 09 | Kernel Smoothing and Local Regression | [Local notebook](lab-09-kernel-smoothing-local-regression.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-09-kernel-smoothing-local-regression.ipynb) | Nadaraya--Watson, local linear regression, bandwidth selection |
+| 10 | Bayesian Thinking | [Local notebook](lab-10-bayesian-thinking.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-10-bayesian-thinking.ipynb) | Bayes rule, beta--binomial updating, Bayes classifiers, calibration |
+| 11 | Bayesian Regression and Model Selection | [Local notebook](lab-11-bayesian-regression-model-selection.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-11-bayesian-regression-model-selection.ipynb) | Bayesian linear regression, MAP, Laplace approximation, evidence |
+| 12 | Monte Carlo Methods | [Local notebook](lab-12-monte-carlo-methods.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-12-monte-carlo-methods.ipynb) | Monte Carlo integration, rejection sampling, importance sampling, variance reduction |
+| 13 | Markov Chain Monte Carlo | [Local notebook](lab-13-markov-chain-monte-carlo.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-13-markov-chain-monte-carlo.ipynb) | Metropolis--Hastings, Gibbs sampling, diagnostics, posterior sampling |
+| 14 | Reproducing Kernel Hilbert Spaces | [Local notebook](lab-14-rkhs.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-14-rkhs.ipynb) | PSD Gram matrices, kernel sections, RKHS norm, representer theorem |
+| 15 | Kernel Methods | [Local notebook](lab-15-kernel-methods-regression-classification.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-15-kernel-methods-regression-classification.ipynb) | Kernel ridge regression, kernel classification, RBF tuning, approximations |
+| 16 | Gaussian Processes | [Local notebook](lab-16-gaussian-processes.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-16-gaussian-processes.ipynb) | GP priors, posterior prediction, kernels, marginal likelihood |
+| 17 | PCA, LDA, and SVD | [Local notebook](lab-17-pca-lda-svd.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-17-pca-lda-svd.ipynb) | SVD, PCA, explained variance, Fisher LDA |
+| 18 | PPCA, Factor Analysis, and ICA | [Local notebook](lab-18-ppca-factor-analysis-ica.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-18-ppca-factor-analysis-ica.ipynb) | Latent-variable models, EM, factor analysis, source separation |
+| 19 | Kernel PCA and Manifold Learning | [Local notebook](lab-19-kernel-pca-manifold-learning.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-19-kernel-pca-manifold-learning.ipynb) | Kernel PCA, centered Gram matrices, MDS, ISOMAP |
+| 20 | Topological Data Analysis | [Local notebook](lab-20-topological-data-analysis.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-20-topological-data-analysis.ipynb) | Simplicial complexes, persistent homology, barcodes, Mapper |
+| 21 | Graphical Models | [Local notebook](lab-21-graphical-models.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-21-graphical-models.ipynb) | DAGs, conditional independence, variable elimination, message passing |
+| 22 | MDPs and Reinforcement Learning Foundations | [Local notebook](lab-22-mdp-rl-foundations.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-22-mdp-rl-foundations.ipynb) | Bellman equations, value iteration, policy iteration, Q-learning |
+| 23 | Causal Inference and A/B Testing | [Local notebook](lab-23-causal-inference-ab-testing.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-23-causal-inference-ab-testing.ipynb) | Potential outcomes, adjustment, IPW, experiments, power |
+| 24 | Project Studio | [Local notebook](lab-24-project-studio.ipynb) | [Open in Colab](https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/lab-24-project-studio.ipynb) | Project workflow, baselines, ablations, bootstrap uncertainty, reproducibility |
+
+## Recommended submission format
+
+For each assigned lab, students should submit either a completed notebook or a short lab report containing:
+
+- a brief statement of the mathematical goal;
+- the main algorithm or model being implemented;
+- at least one figure or table produced by the code;
+- one interpretation paragraph connecting the output to the theory;
+- a short note describing any AI assistance used and how the result was verified.
+
+## AI-assisted lab workflow
+
+Use AI tools as a mathematical and computational assistant, not as a replacement for reasoning. Good prompts include:
+
+> Explain why this estimator changes when I increase the regularization parameter.
+
+> Check whether my simulation matches the assumptions of the theorem.
+
+> Identify a possible bug in this code, but do not rewrite the whole solution.
+
+> Give me a small counterexample where this model assumption fails.
+
+Before submitting, students should verify every generated claim by running code, checking dimensions, confirming formulas, or comparing with the chapter theory.
+
+## Instructor note
+
+The Colab URL pattern used on this page is:
+
+```text
+https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/<notebook-name>.ipynb
+```
+
+If the GitHub Pages site is later published, this page can remain inside the Quarto book while the notebooks stay in the `labs/` directory of the same repository.

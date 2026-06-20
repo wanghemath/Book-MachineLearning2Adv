@@ -1,0 +1,1194 @@
+---
+title: "Chapter 6. Count Models and Poisson Regression"
+subtitle: "Rates, Exposure, Overdispersion, and Models Beyond Poisson"
+---
+
+::: {.hero-box}
+**Part II. Generalized Linear and Additive Models**  
+Chapter 5 introduced generalized linear models as a unifying language for non-Gaussian responses. Chapter 6 focuses on one of the most important GLMs in applied machine learning: **Poisson regression** for counts and rates. The central idea is simple but powerful: nonnegative integer responses should be modeled by a distribution whose mean is positive, whose variance is tied to the mean, and whose log mean can depend linearly on features.
+:::
+
+## Chapter learning objectives
+
+After studying this chapter, students should be able to:
+
+1. recognize when a response variable is a count, rate, event frequency, or exposure-adjusted count;
+2. explain why ordinary least squares is usually inappropriate for count outcomes;
+3. write the Poisson distribution as an exponential-family model;
+4. derive the Poisson regression likelihood, score vector, Hessian matrix, and IRLS update;
+5. interpret Poisson coefficients as multiplicative effects or rate ratios;
+6. use exposure offsets to model rates rather than raw counts;
+7. compute and interpret deviance, Pearson residuals, and likelihood-ratio tests;
+8. diagnose overdispersion, underdispersion, excess zeros, and influential observations;
+9. compare Poisson, quasi-Poisson, negative binomial, zero-inflated, and hurdle-style models;
+10. implement Poisson regression in Python from scratch and with `statsmodels`;
+11. use interactive visualizations to connect $\mu$, $\theta$, $\eta$, $\rho$, exposure, and predicted event rates;
+12. use AI tools to audit modeling assumptions, not merely to generate code.
+
+::: {.callout-note}
+This chapter follows the lecture-note theme of count modeling: Poisson regression is designed for outcomes such as insurance claims, accident counts, emergency-room visits, call-center arrivals, goals in a match, earthquakes, or other nonnegative event counts. The four basic Poisson regression assumptions are: a count response, independent observations, the Poisson mean-variance relationship, and linearity of the log mean.
+:::
+
+## 6.1 Why count data need special models
+
+A **count response** records how many times an event occurs in a fixed unit of time, space, exposure, or opportunity. Examples include
+
+- the number of insurance claims filed by a policyholder;
+- the number of accidents at an intersection in a month;
+- the number of asthma-related emergency-room visits per day;
+- the number of defects on a manufactured part;
+- the number of purchases made by a customer;
+- the number of emails received in one hour;
+- the number of goals scored by a soccer team.
+
+A count response satisfies
+
+$$
+Y_i \in \{0,1,2,\ldots\}.
+$$
+
+This discreteness matters. If we fit an ordinary least-squares model
+
+$$
+Y_i = x_i^T\beta + \varepsilon_i,
+$$
+
+then the fitted mean $x_i^T\hat\beta$ can be negative, the noise model is continuous, and the model assumes constant conditional variance. These features conflict with many event-count datasets.
+
+::: {.theory-box}
+**OLS problem for counts.**  
+A linear-Gaussian model can produce
+$$
+\hat\mu_i=x_i^T\hat\beta<0,
+$$
+even though a count mean must satisfy $\mu_i=E(Y_i\mid x_i)\ge 0$. Also, OLS assumes approximately
+$$
+\operatorname{Var}(Y_i\mid x_i)=\sigma^2,
+$$
+whereas count data often have variance increasing with the mean.
+:::
+
+A count model should do at least three things:
+
+1. keep the predicted mean nonnegative;
+2. respect the discrete nature of the response;
+3. allow the variance to change with the mean.
+
+Poisson regression is the canonical first model for this situation.
+
+## 6.2 The Poisson distribution
+
+A random variable $Y$ has a **Poisson distribution** with rate or mean parameter $\mu>0$ if
+
+$$
+P(Y=y)=\frac{e^{-\mu}\mu^y}{y!},
+\qquad y=0,1,2,\ldots .
+$$
+
+We write
+
+$$
+Y\sim \operatorname{Poisson}(\mu).
+$$
+
+The Poisson distribution has the defining moment property
+
+$$
+E(Y)=\mu,
+\qquad
+\operatorname{Var}(Y)=\mu.
+$$
+
+This equality is mathematically elegant but practically fragile. It is exactly what gives the Poisson model its simplicity, and it is also why we must check for **overdispersion** in real data.
+
+::: {.interactive-card}
+**Interactive 6.1: Poisson distributions and the mean-variance relationship**  
+Move from small to large event rates mentally: the distribution begins highly right-skewed, then becomes more symmetric as $\mu$ grows. The variance grows at the same rate as the mean.
+
+<div id="ch06-poisson-family" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh06PoissonFamily("ch06-poisson-family");
+});
+</script>
+:::
+
+## 6.3 Poisson as an exponential-family model
+
+The Poisson probability mass function can be rewritten as
+
+$$
+P(Y=y\mid \mu)
+= \frac{e^{-\mu}\mu^y}{y!}
+= \exp\{y\log \mu - \mu - \log(y!)\}.
+$$
+
+Let the natural parameter be
+
+$$
+\theta = \log \mu.
+$$
+
+Then
+
+$$
+\mu=e^\theta,
+$$
+
+and the probability mass function becomes
+
+$$
+P(Y=y\mid \theta)
+= \exp\{y\theta - e^\theta - \log(y!)\}.
+$$
+
+Thus the Poisson distribution is a one-parameter exponential family with
+
+$$
+T(y)=y,
+\qquad
+A(\theta)=e^\theta,
+\qquad
+h(y)=\frac{1}{y!}.
+$$
+
+::: {.theory-box}
+**Poisson exponential family.**
+$$
+p(y\mid \theta)=h(y)\exp\{\theta T(y)-A(\theta)\},
+$$
+where
+$$
+T(y)=y,
+\qquad
+h(y)=\frac{1}{y!},
+\qquad
+A(\theta)=e^\theta.
+$$
+Therefore
+$$
+E(Y)=A'(\theta)=e^\theta=\mu,
+$$
+and
+$$
+\operatorname{Var}(Y)=A''(\theta)=e^\theta=\mu.
+$$
+:::
+
+The canonical link for a GLM is the link that sets the linear predictor equal to the natural parameter. Since $\theta=\log\mu$, the canonical Poisson link is the **log link**.
+
+## 6.4 The Poisson regression model
+
+For independent observations
+
+$$
+\mathcal D=\{(x_i,y_i)\}_{i=1}^n,
+\qquad
+x_i\in\mathbb R^p,
+\qquad
+ y_i\in\{0,1,2,\ldots\},
+$$
+
+Poisson regression assumes
+
+$$
+Y_i\mid X_i=x_i \sim \operatorname{Poisson}(\mu_i),
+$$
+
+with
+
+$$
+\log \mu_i = \eta_i = x_i^T\beta.
+$$
+
+Equivalently,
+
+$$
+\mu_i = \exp(x_i^T\beta).
+$$
+
+The exponential response function automatically guarantees
+
+$$
+\mu_i>0.
+$$
+
+::: {.theory-box}
+**Canonical Poisson GLM.**
+$$
+Y_i\mid x_i\sim \operatorname{Poisson}(\mu_i),
+\qquad
+\log\mu_i=x_i^T\beta.
+$$
+The model is linear on the **log-mean scale**, not on the raw-count scale.
+:::
+
+### Interpretation of coefficients
+
+Suppose $x_{ij}$ increases by one unit while all other features stay fixed. Then
+
+$$
+\log \mu_i\text{ changes by }\beta_j.
+$$
+
+On the response scale,
+
+$$
+\mu_i \text{ is multiplied by } e^{\beta_j}.
+$$
+
+Thus $e^{\beta_j}$ is a **multiplicative effect** or **rate ratio**.
+
+- If $\beta_j=0$, then $e^{\beta_j}=1$, so the feature has no multiplicative effect.
+- If $\beta_j>0$, then $e^{\beta_j}>1$, so the predicted count increases.
+- If $\beta_j<0$, then $e^{\beta_j}<1$, so the predicted count decreases.
+
+For small $\beta_j$, the approximation
+
+$$
+e^{\beta_j}-1\approx \beta_j
+$$
+
+means that a one-unit increase in $x_j$ is associated with approximately a $100\beta_j\%$ change in the expected count.
+
+## 6.5 Likelihood, score, and Hessian
+
+For independent observations, the likelihood is
+
+$$
+L(\beta)
+=\prod_{i=1}^n
+\frac{e^{-\mu_i}\mu_i^{y_i}}{y_i!},
+\qquad
+\mu_i=e^{x_i^T\beta}.
+$$
+
+The log-likelihood is
+
+$$
+\ell(\beta)
+=\sum_{i=1}^n
+\left[y_i\log\mu_i-\mu_i-\log(y_i!)\right].
+$$
+
+Since $\log\mu_i=x_i^T\beta$, this becomes
+
+$$
+\ell(\beta)
+=\sum_{i=1}^n
+\left[y_i x_i^T\beta - e^{x_i^T\beta}-\log(y_i!)\right].
+$$
+
+Let $X$ be the $n\times p$ design matrix, $y=(y_1,\ldots,y_n)^T$, and $\mu=(\mu_1,\ldots,\mu_n)^T$. The gradient or score vector is
+
+$$
+U(\beta)
+=\nabla_\beta \ell(\beta)
+= X^T(y-\mu).
+$$
+
+The Hessian matrix is
+
+$$
+H(\beta)
+=\nabla_\beta^2\ell(\beta)
+= -X^TWX,
+$$
+
+where
+
+$$
+W=\operatorname{diag}(\mu_1,\ldots,\mu_n).
+$$
+
+Because $W$ is positive diagonal, $X^TWX$ is positive semidefinite, so the log-likelihood is concave in $\beta$.
+
+::: {.theory-box}
+**Poisson score and Hessian.**
+$$
+\nabla_\beta\ell(\beta)=X^T(y-\mu),
+$$
+$$
+\nabla_\beta^2\ell(\beta)=-X^TWX,
+\qquad W=\operatorname{diag}(\mu_i).
+$$
+The MLE solves the nonlinear likelihood equation
+$$
+X^T(y-\hat\mu)=0.
+$$
+:::
+
+This likelihood equation says that the fitted model balances observed and fitted counts in the feature directions.
+
+## 6.6 Newton's method and IRLS
+
+Newton's method updates $\beta$ by
+
+$$
+\beta^{\text{new}}
+=\beta^{\text{old}}-H(\beta^{\text{old}})^{-1}U(\beta^{\text{old}}).
+$$
+
+For Poisson regression,
+
+$$
+\beta^{\text{new}}
+=\beta^{\text{old}}
++
+(X^TWX)^{-1}X^T(y-\mu),
+$$
+
+where $\mu_i=e^{x_i^T\beta^{\text{old}}}$ and $W=\operatorname{diag}(\mu_i)$.
+
+This can be rewritten as an **iteratively reweighted least squares** problem. Let
+
+$$
+\eta_i=x_i^T\beta,
+\qquad
+\mu_i=e^{\eta_i}.
+$$
+
+The working response is
+
+$$
+z_i = \eta_i + \frac{y_i-\mu_i}{\mu_i},
+$$
+
+and the weights are
+
+$$
+w_i=\mu_i.
+$$
+
+Then each IRLS step solves
+
+$$
+\beta^{\text{new}}
+=
+\arg\min_b
+\sum_{i=1}^n w_i(z_i-x_i^Tb)^2.
+$$
+
+::: {.theory-box}
+**IRLS for Poisson regression.**  
+At iteration $t$:
+$$
+\eta_i^{(t)}=x_i^T\beta^{(t)},
+\qquad
+\mu_i^{(t)}=e^{\eta_i^{(t)}},
+$$
+$$
+z_i^{(t)}=\eta_i^{(t)}+\frac{y_i-\mu_i^{(t)}}{\mu_i^{(t)}},
+\qquad
+w_i^{(t)}=\mu_i^{(t)}.
+$$
+Then solve weighted least squares using response $z^{(t)}$ and weights $w^{(t)}$.
+:::
+
+IRLS is useful pedagogically because it shows that Poisson regression is not far from linear regression. The key difference is that the response and weights change at every iteration.
+
+## 6.7 A first Python simulation
+
+The following simulation creates count data from a log-linear model.
+
+```{python}
+#| label: ch06-simulate-poisson
+#| fig-cap: "Simulated count data from a log-linear Poisson model."
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+n = 300
+x = rng.uniform(-2.5, 2.5, size=n)
+eta = 0.4 + 0.75 * x
+mu = np.exp(eta)
+y = rng.poisson(mu)
+
+df = pd.DataFrame({"x": x, "eta": eta, "mu": mu, "y": y})
+
+x_grid = np.linspace(x.min(), x.max(), 200)
+mu_grid = np.exp(0.4 + 0.75 * x_grid)
+
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.scatter(df["x"], df["y"], alpha=0.45, label="observed counts")
+ax.plot(x_grid, mu_grid, linewidth=2, label="true conditional mean")
+ax.set_xlabel("x")
+ax.set_ylabel("count y")
+ax.set_title("Poisson count data with log-linear mean")
+ax.legend()
+plt.show()
+```
+
+The data cloud is not symmetric around a straight line on the raw scale. The conditional mean curve is exponential because
+
+$$
+\mu(x)=\exp(0.4+0.75x).
+$$
+
+But on the log scale,
+
+$$
+\log\mu(x)=0.4+0.75x,
+$$
+
+which is linear.
+
+## 6.8 Fitting Poisson regression from scratch
+
+The following code implements Newton's method for the Poisson log-likelihood.
+
+```{python}
+#| label: ch06-poisson-newton-from-scratch
+import numpy as np
+
+X = np.column_stack([np.ones(n), x])
+y_vec = y.astype(float)
+
+beta = np.zeros(X.shape[1])
+history = []
+
+for iteration in range(30):
+    eta_hat = X @ beta
+    mu_hat = np.exp(eta_hat)
+    score = X.T @ (y_vec - mu_hat)
+    W = mu_hat
+    hess_neg = X.T @ (W[:, None] * X)  # this is -Hessian
+    step = np.linalg.solve(hess_neg, score)
+    beta = beta + step
+    loglik = np.sum(y_vec * eta_hat - mu_hat - np.array([np.math.lgamma(v + 1) for v in y_vec]))
+    history.append((iteration, beta[0], beta[1], loglik, np.linalg.norm(step)))
+    if np.linalg.norm(step) < 1e-8:
+        break
+
+pd.DataFrame(history, columns=["iter", "intercept", "slope", "loglik", "step_norm"]).tail()
+```
+
+```{python}
+#| label: ch06-poisson-newton-result
+beta
+```
+
+The fitted parameters should be close to the simulation truth $(0.4,0.75)$, up to sampling variation.
+
+## 6.9 Fitting Poisson regression with `statsmodels`
+
+```{python}
+#| label: ch06-statsmodels-poisson
+import statsmodels.api as sm
+
+poisson_model = sm.GLM(y_vec, X, family=sm.families.Poisson())
+poisson_result = poisson_model.fit()
+poisson_result.summary()
+```
+
+To interpret the coefficients on the rate-ratio scale:
+
+```{python}
+#| label: ch06-rate-ratios
+coef_table = pd.DataFrame({
+    "coefficient": poisson_result.params,
+    "rate_ratio_exp_beta": np.exp(poisson_result.params)
+}, index=["intercept", "x"])
+coef_table
+```
+
+If the slope coefficient is approximately $0.75$, then a one-unit increase in $x$ multiplies the expected count by approximately
+
+$$
+e^{0.75}\approx 2.12.
+$$
+
+That is, the expected count is a little more than doubled.
+
+## 6.10 Linear regression versus Poisson regression
+
+OLS can be useful as a baseline, but it does not encode the count structure. In particular, it may produce negative fitted values.
+
+::: {.interactive-card}
+**Interactive 6.2: Linear mean versus Poisson log-linear mean**  
+The linear model extrapolates additively; the Poisson model extrapolates multiplicatively while remaining positive.
+
+<div id="ch06-linear-vs-poisson" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh06LinearVsPoisson("ch06-linear-vs-poisson");
+});
+</script>
+:::
+
+```{python}
+#| label: ch06-ols-vs-poisson
+ols_result = sm.OLS(y_vec, X).fit()
+
+pred_grid_X = np.column_stack([np.ones_like(x_grid), x_grid])
+ols_pred = ols_result.predict(pred_grid_X)
+pois_pred = poisson_result.predict(pred_grid_X)
+
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.scatter(x, y, alpha=0.35, label="observed")
+ax.plot(x_grid, ols_pred, label="OLS fitted mean")
+ax.plot(x_grid, pois_pred, label="Poisson fitted mean")
+ax.axhline(0, linestyle="--", linewidth=1)
+ax.set_xlabel("x")
+ax.set_ylabel("predicted count")
+ax.set_title("OLS can leave the count scale")
+ax.legend()
+plt.show()
+
+print("Minimum OLS prediction on grid:", ols_pred.min())
+print("Minimum Poisson prediction on grid:", pois_pred.min())
+```
+
+The point is not that OLS always performs badly. Rather, OLS answers a different modeling question. Poisson regression builds the nonnegativity and mean-variance relationship into the model.
+
+## 6.11 Exposure and offsets
+
+Many count datasets do not have equal opportunity for events to occur. For example:
+
+- one driver may be insured for $0.25$ years while another is insured for $1.0$ year;
+- one city may have ten times the population of another city;
+- one website page may receive many more visits than another;
+- one hospital may treat more patients than another.
+
+Suppose $E_i>0$ denotes **exposure**. A natural model is
+
+$$
+Y_i\mid x_i,E_i\sim \operatorname{Poisson}(E_i\lambda_i),
+$$
+
+where $\lambda_i$ is the event rate per unit exposure. Then
+
+$$
+\mu_i=E_i\lambda_i.
+$$
+
+If we model
+
+$$
+\log\lambda_i=x_i^T\beta,
+$$
+
+then
+
+$$
+\log\mu_i = \log E_i + x_i^T\beta.
+$$
+
+The term $\log E_i$ is called an **offset**. It has coefficient fixed equal to $1$.
+
+::: {.theory-box}
+**Exposure offset.**  
+If $E_i$ is exposure and $\lambda_i$ is the event rate, model
+$$
+Y_i\sim\operatorname{Poisson}(E_i\lambda_i),
+\qquad
+\log\lambda_i=x_i^T\beta.
+$$
+Then
+$$
+\log\mu_i=\log E_i+x_i^T\beta.
+$$
+The offset $\log E_i$ adjusts for unequal observation time, area, population, or opportunity.
+:::
+
+::: {.interactive-card}
+**Interactive 6.3: Exposure changes counts but not rates**  
+Two observations can have the same event rate but different expected counts because their exposures differ.
+
+<div id="ch06-exposure-offset" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh06ExposureOffset("ch06-exposure-offset");
+});
+</script>
+:::
+
+### Python example with exposure
+
+```{python}
+#| label: ch06-simulate-offset
+rng = np.random.default_rng(2026)
+n2 = 500
+x2 = rng.normal(size=n2)
+exposure = rng.uniform(0.2, 2.0, size=n2)
+log_rate = -0.6 + 0.8 * x2
+rate = np.exp(log_rate)
+mu2 = exposure * rate
+y2 = rng.poisson(mu2)
+
+X2 = sm.add_constant(x2)
+fit_no_offset = sm.GLM(y2, X2, family=sm.families.Poisson()).fit()
+fit_with_offset = sm.GLM(
+    y2,
+    X2,
+    family=sm.families.Poisson(),
+    offset=np.log(exposure)
+).fit()
+
+pd.DataFrame({
+    "truth": [-0.6, 0.8],
+    "no_offset": fit_no_offset.params,
+    "with_offset": fit_with_offset.params
+}, index=["intercept", "x"])
+```
+
+Ignoring exposure biases the interpretation. The no-offset model is trying to explain both event risk and observation opportunity using the same covariates.
+
+## 6.12 Deviance, residuals, and goodness of fit
+
+For Gaussian linear regression, residual sum of squares is central. For GLMs, the analogous quantity is often the **deviance**.
+
+The saturated model fits $\mu_i=y_i$ exactly. The Poisson deviance is
+
+$$
+D(y,\hat\mu)
+=2\sum_{i=1}^n
+\left[
+y_i\log\left(\frac{y_i}{\hat\mu_i}\right)-(y_i-\hat\mu_i)
+\right],
+$$
+
+where the convention is
+
+$$
+y_i\log\left(\frac{y_i}{\hat\mu_i}\right)=0
+\quad\text{when }y_i=0.
+$$
+
+The **Pearson residual** is
+
+$$
+r_i^{P}=\frac{y_i-\hat\mu_i}{\sqrt{\hat\mu_i}}.
+$$
+
+The **deviance residual** is
+
+$$
+r_i^{D}=\operatorname{sign}(y_i-\hat\mu_i)
+\sqrt{2\left[y_i\log\left(\frac{y_i}{\hat\mu_i}\right)-(y_i-\hat\mu_i)\right]}.
+$$
+
+These residuals are used to diagnose lack of fit, outliers, and dispersion.
+
+```{python}
+#| label: ch06-residuals
+mu_fit = poisson_result.fittedvalues
+pearson_resid = (y_vec - mu_fit) / np.sqrt(mu_fit)
+
+def poisson_deviance_residual(y, mu):
+    y = np.asarray(y, dtype=float)
+    mu = np.asarray(mu, dtype=float)
+    term = np.where(y == 0, mu, y * np.log(y / mu) - (y - mu))
+    return np.sign(y - mu) * np.sqrt(2 * term)
+
+dev_resid = poisson_deviance_residual(y_vec, mu_fit)
+
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.scatter(mu_fit, pearson_resid, alpha=0.5)
+ax.axhline(0, linestyle="--", linewidth=1)
+ax.set_xlabel("fitted mean")
+ax.set_ylabel("Pearson residual")
+ax.set_title("Poisson residual diagnostic")
+plt.show()
+
+pd.Series(pearson_resid).describe()
+```
+
+## 6.13 Likelihood-ratio tests and nested models
+
+Suppose $M_0$ is a smaller model nested inside $M_1$. Let
+
+$$
+\ell_0=\ell(\hat\beta_0),
+\qquad
+\ell_1=\ell(\hat\beta_1).
+$$
+
+The likelihood-ratio statistic is
+
+$$
+\Lambda = 2(\ell_1-\ell_0).
+$$
+
+Under regularity conditions and if the smaller model is true,
+
+$$
+\Lambda \overset{approx}{\sim} \chi^2_{df},
+$$
+
+where $df$ is the difference in the number of free parameters.
+
+In practice, this gives a way to ask whether adding features improves the count model.
+
+```{python}
+#| label: ch06-lrt
+from scipy import stats
+
+X_null = np.ones((n, 1))
+null_result = sm.GLM(y_vec, X_null, family=sm.families.Poisson()).fit()
+
+lrt_stat = 2 * (poisson_result.llf - null_result.llf)
+df_lrt = poisson_result.df_model - null_result.df_model
+p_value = stats.chi2.sf(lrt_stat, df_lrt)
+
+pd.DataFrame({
+    "lrt_stat": [lrt_stat],
+    "df": [df_lrt],
+    "p_value": [p_value]
+})
+```
+
+## 6.14 Overdispersion and quasi-Poisson ideas
+
+The Poisson model assumes
+
+$$
+\operatorname{Var}(Y_i\mid x_i)=E(Y_i\mid x_i)=\mu_i.
+$$
+
+In many real datasets,
+
+$$
+\operatorname{Var}(Y_i\mid x_i)>\mu_i.
+$$
+
+This is called **overdispersion**. Possible causes include:
+
+- missing covariates;
+- unobserved heterogeneity;
+- clustering or dependence;
+- excess zeros;
+- event contagion or self-excitation;
+- mixture of subpopulations;
+- incorrect functional form.
+
+A simple diagnostic is the Pearson dispersion estimate
+
+$$
+\hat\phi
+=\frac{1}{n-p}\sum_{i=1}^n
+\frac{(y_i-\hat\mu_i)^2}{\hat\mu_i}.
+$$
+
+If the model is well specified and the sample is large, $\hat\phi$ should be near $1$. Values much larger than $1$ suggest overdispersion.
+
+```{python}
+#| label: ch06-dispersion-estimate
+phi_hat = np.sum(pearson_resid**2) / poisson_result.df_resid
+phi_hat
+```
+
+A quasi-Poisson approach keeps the same mean model but changes the variance assumption to
+
+$$
+\operatorname{Var}(Y_i\mid x_i)=\phi\mu_i.
+$$
+
+The fitted coefficients are the same as the Poisson GLM, but the standard errors are adjusted by approximately $\sqrt{\hat\phi}$.
+
+::: {.interactive-card}
+**Interactive 6.4: Poisson versus overdispersed and zero-inflated counts**  
+The Poisson model is a starting point. Mixtures and unobserved heterogeneity can produce wider count distributions or many more zeros than a Poisson model predicts.
+
+<div id="ch06-overdispersion" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh06Overdispersion("ch06-overdispersion");
+});
+</script>
+:::
+
+## 6.15 Negative binomial regression
+
+A common model for overdispersed count data is the **negative binomial regression** model. One useful parameterization has
+
+$$
+E(Y_i\mid x_i)=\mu_i,
+$$
+
+and
+
+$$
+\operatorname{Var}(Y_i\mid x_i)=\mu_i+\alpha\mu_i^2,
+\qquad
+\alpha>0.
+$$
+
+The mean model often remains
+
+$$
+\log\mu_i=x_i^T\beta.
+$$
+
+When $\alpha\to 0$, the variance approaches $\mu_i$, and the model approaches the Poisson model.
+
+```{python}
+#| label: ch06-negative-binomial-demo
+# Simulate overdispersed counts by mixing the Poisson rate with Gamma noise.
+rng = np.random.default_rng(6243)
+n3 = 600
+x3 = rng.normal(size=n3)
+eta3 = 0.2 + 0.7 * x3
+mu3 = np.exp(eta3)
+alpha = 1.2
+# Gamma random multiplier with mean 1 and variance alpha.
+gamma_noise = rng.gamma(shape=1/alpha, scale=alpha, size=n3)
+y3 = rng.poisson(mu3 * gamma_noise)
+X3 = sm.add_constant(x3)
+
+pois_over = sm.GLM(y3, X3, family=sm.families.Poisson()).fit()
+nb_over = sm.GLM(y3, X3, family=sm.families.NegativeBinomial(alpha=alpha)).fit()
+
+mu_pois_over = pois_over.fittedvalues
+phi_over = np.sum(((y3 - mu_pois_over) / np.sqrt(mu_pois_over))**2) / pois_over.df_resid
+
+pd.DataFrame({
+    "poisson_coef": pois_over.params,
+    "negative_binomial_coef": nb_over.params
+}, index=["intercept", "x"]), phi_over
+```
+
+The negative binomial model is not automatically better. It is better when its assumptions better match the data-generating mechanism.
+
+## 6.16 Excess zeros, zero-inflated models, and hurdle ideas
+
+A Poisson model predicts
+
+$$
+P(Y_i=0\mid x_i)=e^{-\mu_i}.
+$$
+
+Sometimes the observed number of zeros is much larger than this. For example:
+
+- many policyholders file no claims;
+- most users do not click a particular ad;
+- many biological samples have no observed reads for a feature;
+- most locations have no accidents in a given short time window.
+
+A **zero-inflated Poisson** model introduces a second mechanism. With probability $\pi_i$, the observation is a structural zero. With probability $1-\pi_i$, it comes from a Poisson distribution.
+
+$$
+P(Y_i=0)=\pi_i+(1-\pi_i)e^{-\mu_i},
+$$
+
+and for $y_i>0$,
+
+$$
+P(Y_i=y_i)=(1-\pi_i)\frac{e^{-\mu_i}\mu_i^{y_i}}{y_i!}.
+$$
+
+A **hurdle model** separates the process into two parts:
+
+1. whether the count is zero or positive;
+2. the positive count distribution conditional on crossing the hurdle.
+
+This is often useful when the zero-generating mechanism is conceptually different from the positive-count mechanism.
+
+```{python}
+#| label: ch06-zero-inflation-check
+observed_zero_rate = np.mean(y_vec == 0)
+fitted_zero_rate = np.mean(np.exp(-mu_fit))
+
+pd.DataFrame({
+    "observed_zero_rate": [observed_zero_rate],
+    "poisson_expected_zero_rate": [fitted_zero_rate]
+})
+```
+
+This comparison is not a formal test, but it is a useful first check.
+
+## 6.17 Prediction and uncertainty
+
+For a new feature vector $x_*$, the fitted mean is
+
+$$
+\hat\mu_* = \exp(x_*^T\hat\beta).
+$$
+
+If the model is correct, a predictive count satisfies approximately
+
+$$
+Y_*\mid x_*,\mathcal D \approx \operatorname{Poisson}(\hat\mu_*),
+$$
+
+but this ignores uncertainty in $\hat\beta$. A more careful analysis includes parameter uncertainty. Using the asymptotic covariance matrix
+
+$$
+\widehat{\operatorname{Cov}}(\hat\beta)=(X^T\hat W X)^{-1},
+$$
+
+we obtain an approximate standard error for the linear predictor
+
+$$
+\widehat{\operatorname{SE}}(\hat\eta_*)
+=
+\sqrt{x_*^T\widehat{\operatorname{Cov}}(\hat\beta)x_*}.
+$$
+
+A confidence interval for the mean is first computed on the log scale:
+
+$$
+\hat\eta_*\pm 1.96\widehat{\operatorname{SE}}(\hat\eta_*),
+$$
+
+then exponentiated:
+
+$$
+\left[
+\exp(\hat\eta_*-1.96\widehat{\operatorname{SE}}(\hat\eta_*)),
+\exp(\hat\eta_*+1.96\widehat{\operatorname{SE}}(\hat\eta_*))
+\right].
+$$
+
+```{python}
+#| label: ch06-prediction-intervals
+new_x = np.array([-1.0, 0.0, 1.0])
+X_new = sm.add_constant(new_x)
+pred = poisson_result.get_prediction(X_new)
+pred.summary_frame(alpha=0.05)
+```
+
+## 6.18 Model workflow for count data
+
+A useful count-modeling workflow is:
+
+1. **Clarify the outcome.** Is it a count, rate, proportion, severity, or continuous positive response?
+2. **Identify the exposure.** Are observations comparable, or do they have different observation times, populations, or opportunities?
+3. **Start with a baseline.** Compare a constant-rate model, OLS baseline, and Poisson model.
+4. **Fit Poisson regression.** Interpret coefficients as multiplicative effects.
+5. **Check residuals and dispersion.** Inspect Pearson residuals, deviance residuals, and $\hat\phi$.
+6. **Check zeros.** Compare observed zeros to Poisson-predicted zeros.
+7. **Consider alternatives.** Use quasi-Poisson, negative binomial, zero-inflated, or hurdle models when appropriate.
+8. **Validate prediction.** Evaluate out-of-sample deviance, log score, calibration, or task-specific loss.
+9. **Report uncertainty.** Include confidence intervals, prediction intervals, and sensitivity to model choice.
+
+## 6.19 Machine learning perspective
+
+Poisson regression is a statistical model, but it also teaches several modern ML principles.
+
+### Loss function viewpoint
+
+The negative log-likelihood, ignoring constants independent of $\beta$, is
+
+$$
+\mathcal L(\beta)
+=\sum_{i=1}^n
+\left[\exp(x_i^T\beta)-y_i x_i^T\beta\right].
+$$
+
+This is a convex loss. In ML language, Poisson regression solves empirical risk minimization with a loss designed for count outcomes.
+
+### Regularized Poisson regression
+
+For high-dimensional features, add a penalty:
+
+$$
+\hat\beta
+=
+\arg\min_\beta
+\left\{
+\sum_{i=1}^n
+\left[\exp(x_i^T\beta)-y_i x_i^T\beta\right]
++\lambda\|\beta\|_2^2
+\right\}.
+$$
+
+The $\ell_2$ penalty stabilizes estimates and reduces variance. An $\ell_1$ penalty can perform feature selection:
+
+$$
+\hat\beta
+=
+\arg\min_\beta
+\left\{
+\sum_{i=1}^n
+\left[\exp(x_i^T\beta)-y_i x_i^T\beta\right]
++\lambda\|\beta\|_1
+\right\}.
+$$
+
+### Neural network count models
+
+A neural network can be used to model
+
+$$
+\log\mu_i = f_\theta(x_i),
+$$
+
+with output
+
+$$
+\mu_i=\exp(f_\theta(x_i)).
+$$
+
+The Poisson negative log-likelihood becomes
+
+$$
+\mathcal L(\theta)
+=\sum_{i=1}^n
+\left[\exp(f_\theta(x_i))-y_i f_\theta(x_i)\right]+\text{constant}.
+$$
+
+Thus Poisson regression is the linear special case of a broader class of count-prediction models.
+
+## 6.20 Python example: regularized Poisson regression with scikit-learn
+
+```{python}
+#| label: ch06-sklearn-poisson
+from sklearn.linear_model import PoissonRegressor
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import mean_poisson_deviance
+
+X_ml = x.reshape(-1, 1)
+X_train, X_test, y_train, y_test = train_test_split(
+    X_ml, y, test_size=0.3, random_state=7339
+)
+
+models = {
+    "weak_regularization": PoissonRegressor(alpha=0.001, max_iter=1000),
+    "strong_regularization": PoissonRegressor(alpha=10.0, max_iter=1000),
+}
+
+rows = []
+for name, model in models.items():
+    model.fit(X_train, y_train)
+    pred = model.predict(X_test)
+    rows.append({
+        "model": name,
+        "intercept": model.intercept_,
+        "coef_x": model.coef_[0],
+        "test_mean_poisson_deviance": mean_poisson_deviance(y_test, pred)
+    })
+
+pd.DataFrame(rows)
+```
+
+Regularization changes the fitted coefficient and may improve generalization when sample size is small or features are noisy.
+
+## 6.21 AI-assisted learning box
+
+::: {.ai-box}
+**Use AI as a modeling auditor.**  
+Ask an AI assistant the following questions, then verify the answer against the formulas in this chapter.
+
+1. "I have a nonnegative integer response with many zeros. What assumptions must hold before I trust Poisson regression?"
+2. "Derive the Poisson regression score $X^T(y-\mu)$ without skipping algebraic steps."
+3. "Explain the difference between modeling counts and modeling rates with an exposure offset."
+4. "Give three reasons why a Poisson model might show overdispersion."
+5. "Compare Poisson, quasi-Poisson, negative binomial, and zero-inflated Poisson in a table."
+6. "Given a fitted coefficient $\hat\beta_j=0.3$, explain its meaning on the log scale and response scale."
+7. "Create a diagnostic checklist for count data and mark which items require plots, which require formulas, and which require domain knowledge."
+
+Then ask the assistant to produce one plausible but wrong interpretation of a Poisson coefficient. Correct it yourself.
+:::
+
+## 6.22 Common mistakes
+
+1. **Modeling rates as counts without exposure.**  
+   If observation windows differ, raw counts are not comparable.
+
+2. **Interpreting $\beta_j$ additively on the count scale.**  
+   In Poisson regression, $\beta_j$ is additive on the log scale and multiplicative on the mean scale.
+
+3. **Ignoring overdispersion.**  
+   Standard errors can be too small if the variance is much larger than the mean.
+
+4. **Treating zero inflation as automatic.**  
+   Many zeros do not automatically imply a zero-inflated model. Compare observed zeros to fitted Poisson zeros.
+
+5. **Using accuracy for count prediction.**  
+   Count prediction usually needs deviance, log likelihood, mean absolute error, calibration, or task-specific loss.
+
+6. **Forgetting that independence is an assumption.**  
+   Counts over time, spatial regions, hospitals, classrooms, or users may be dependent or clustered.
+
+## 6.23 Exercises
+
+### Conceptual exercises
+
+1. Explain why the log link guarantees positive fitted means.
+2. Give three examples where exposure offsets are necessary.
+3. In your own words, explain the difference between $\mu_i$, $\lambda_i$, and $E_i$ in an exposure model.
+4. Why does overdispersion lead to underestimated standard errors under a basic Poisson model?
+5. Explain when negative binomial regression is preferable to Poisson regression.
+6. Explain when a zero-inflated model might be preferable to negative binomial regression.
+
+### Mathematical exercises
+
+1. Starting from
+   $$
+   P(Y=y)=e^{-\mu}\mu^y/y!,
+   $$
+   derive the exponential-family form using $\theta=\log\mu$.
+
+2. Derive
+   $$
+   \nabla_\beta\ell(\beta)=X^T(y-\mu).
+   $$
+
+3. Derive
+   $$
+   \nabla_\beta^2\ell(\beta)=-X^TWX.
+   $$
+
+4. Show that the Poisson log-likelihood is concave in $\beta$.
+
+5. Derive the exposure-offset model:
+   $$
+   Y_i\sim\operatorname{Poisson}(E_i\lambda_i),
+   \qquad
+   \log\lambda_i=x_i^T\beta.
+   $$
+   Show that this implies
+   $$
+   \log\mu_i=\log E_i+x_i^T\beta.
+   $$
+
+6. Suppose $\hat\beta_j=0.2$. Compute the multiplicative effect $e^{\hat\beta_j}$ and the approximate percentage change.
+
+### Computational exercises
+
+1. Simulate Poisson data with two predictors and fit a Poisson GLM.
+2. Compare OLS and Poisson regression on the same simulated count data.
+3. Simulate exposure values and show what happens when the offset is omitted.
+4. Simulate overdispersed data by adding Gamma noise to the Poisson rate.
+5. Estimate the dispersion statistic $\hat\phi$ and interpret it.
+6. Simulate zero-inflated data and compare the observed zero rate to the fitted Poisson zero rate.
+7. Use cross-validation to compare Poisson regression with regularized Poisson regression.
+
+## 6.24 Mini project prompt
+
+Choose a dataset with a count or rate response. Possible examples include:
+
+- number of bike rentals per hour;
+- insurance claim counts;
+- emergency-room visits;
+- number of defects in manufacturing;
+- number of purchases per customer;
+- traffic accidents by region;
+- number of goals, calls, clicks, or arrivals.
+
+Your report should include:
+
+1. a description of the response and why it is a count;
+2. whether exposure adjustment is needed;
+3. a baseline model;
+4. a Poisson regression model;
+5. coefficient interpretation using rate ratios;
+6. residual diagnostics;
+7. an overdispersion check;
+8. a zero-count check;
+9. at least one alternative model if the Poisson assumptions fail;
+10. a final recommendation explaining what the model reveals.
+
+## 6.25 Chapter summary
+
+Poisson regression is the canonical GLM for count data. It assumes
+
+$$
+Y_i\mid x_i\sim\operatorname{Poisson}(\mu_i),
+\qquad
+\log\mu_i=x_i^T\beta.
+$$
+
+Its strengths are positivity, interpretability, convex likelihood optimization, and a clean connection to exponential-family theory. Its weaknesses come from the same assumptions that make it simple: independence, the log-linear mean, and equality of mean and variance. In applied machine learning, Poisson regression is often the first count model, not the last. It provides the baseline from which we diagnose overdispersion, zero inflation, exposure effects, nonlinearities, and more flexible count-prediction models.

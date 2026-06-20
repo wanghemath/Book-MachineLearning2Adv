@@ -1,0 +1,922 @@
+---
+title: "Chapter 7. Basis Expansions, Splines, and Regularization"
+---
+
+::: {.hero-box}
+**Part:** Generalized Linear and Additive Models  
+**Chapter goal:** Learn how to move beyond linear predictors while keeping the algebraic and computational advantages of linear modeling. Splines replace raw coordinates by flexible basis functions, while regularization controls roughness and prevents overfitting.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain why basis expansions turn nonlinear regression into linear regression in transformed features.
+2. Distinguish global polynomial regression, piecewise polynomial regression, regression splines, natural cubic splines, and smoothing splines.
+3. Derive the dimension and degrees of freedom of common spline spaces.
+4. Formulate penalized spline fitting as regularized empirical risk minimization.
+5. Interpret the smoothing parameter $\lambda$ as a bias-variance and effective-degrees-of-freedom control.
+6. Fit spline models for regression and classification in Python.
+7. Use cross-validation to choose knots, basis dimension, and penalty strength.
+8. Explain how spline ideas lead naturally to generalized additive models.
+
+::: {.note}
+This chapter follows the spline and regularization lecture sequence: smoothing mechanisms, basis expansions, Runge's phenomenon, piecewise polynomials, cubic and natural cubic splines, degrees of freedom, spline regression/classification, regularization, and multidimensional splines.
+:::
+
+## 7.1 Why go beyond linear models?
+
+In the first course, many useful models had the form
+$$
+\hat f(x) = x^T\hat\beta.
+$$
+For regression, this estimates
+$$
+f_0(x) = E[Y\mid X=x].
+$$
+For binary classification, logistic regression estimates
+$$
+\log \frac{P(Y=1\mid X=x)}{P(Y=0\mid X=x)} = x^T\beta.
+$$
+These models are interpretable and computationally stable, but they assume that the relevant dependence on the original features is linear on the chosen scale.
+
+In many real data problems, the first-order linear approximation is not enough. For example:
+
+- risk may increase quickly at low age and then flatten;
+- a dose-response curve may be nonlinear;
+- a biological marker may have a threshold effect;
+- a physical system may be smooth but not globally polynomial;
+- a categorical outcome may have a nonlinear log-odds curve.
+
+The central idea of this chapter is simple:
+
+::: {.theory-box}
+**Basis expansion.** Replace the raw input vector $x$ by a vector of transformed features
+$$
+H(x) = \begin{bmatrix}
+h_1(x) \\
+h_2(x) \\
+\vdots \\
+h_M(x)
+\end{bmatrix},
+$$
+and fit a model that is linear in the coefficients:
+$$
+\hat f(x) = \sum_{m=1}^M \hat\beta_m h_m(x) = H(x)^T\hat\beta.
+$$
+The function $\hat f$ may be nonlinear in $x$, but the estimation problem is still linear in $\beta$.
+:::
+
+This is one of the most important design patterns in statistical learning:
+
+$$
+\text{nonlinear function class} + \text{linear algebra} + \text{regularization}.
+$$
+
+## 7.2 Four views of smoothing
+
+A smoothing method estimates a function $f$ from noisy data
+$$
+y_i = f_0(x_i) + \varepsilon_i,
+\qquad E[\varepsilon_i]=0,
+\qquad \operatorname{Var}(\varepsilon_i)=\sigma^2.
+$$
+There are several related views.
+
+### Piecewise smoothing
+
+Divide the input domain into regions and fit a simple model separately in each region. For example, a piecewise constant model is
+$$
+\hat f(x)=\sum_{j=1}^K c_j I(x\in R_j).
+$$
+This is simple but may be discontinuous.
+
+### Basis smoothing
+
+Write the function as a weighted sum of basis functions:
+$$
+\hat f(x)=\sum_{m=1}^M \hat\beta_m h_m(x).
+$$
+Polynomial regression, splines, Fourier expansions, wavelets, and some kernel methods all fit this pattern.
+
+### Kernel smoothing
+
+Estimate $f(x_0)$ by a weighted average of nearby observations:
+$$
+\hat f(x_0)=\frac{\sum_{i=1}^n K_h(x_i,x_0)y_i}{\sum_{i=1}^n K_h(x_i,x_0)}.
+$$
+This will be studied in the next chapter. The word "kernel" here means a local smoothing weight, not necessarily an RKHS kernel.
+
+### Dimensional expansion and reduction
+
+Sometimes we expand the features into a richer space and then regularize. Sometimes we reduce dimension first and then fit a smoother. Both strategies fight the same enemy: uncontrolled complexity in high dimension.
+
+## 7.3 Global polynomial regression
+
+A first way to extend a linear model in one variable is polynomial regression:
+$$
+\hat f(x)=\hat\beta_0+\hat\beta_1x+\hat\beta_2x^2+\cdots+\hat\beta_px^p.
+$$
+This is a basis expansion with
+$$
+h_m(x)=x^m.
+$$
+Given data $(x_i,y_i)$, define the design matrix
+$$
+H =
+\begin{bmatrix}
+1 & x_1 & x_1^2 & \cdots & x_1^p \\
+1 & x_2 & x_2^2 & \cdots & x_2^p \\
+\vdots & \vdots & \vdots & & \vdots \\
+1 & x_n & x_n^2 & \cdots & x_n^p
+\end{bmatrix}.
+$$
+The least-squares estimator is
+$$
+\hat\beta=(H^T H)^{-1}H^Ty,
+$$
+when $H$ has full column rank.
+
+Polynomial regression is easy to understand, but high-degree global polynomials can behave poorly. A small change in one part of the domain can affect the curve everywhere. This global coupling is one reason high-degree polynomial interpolation can oscillate near the boundary.
+
+::: {.warning}
+**Runge phenomenon.** Interpolating a smooth function with high-degree polynomials at equally spaced points may produce large oscillations near the endpoints. This is not because the target function is complicated. It is because the chosen approximation space and interpolation scheme are poorly conditioned.
+:::
+
+## Interactive 7A: Runge phenomenon
+
+Move the degree slider. Notice that a higher-degree polynomial can interpolate or nearly interpolate the data while producing worse behavior near the boundary.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch07-runge-degree">Polynomial degree:</label>
+  <input id="ch07-runge-degree" type="range" min="1" max="18" step="1" value="5">
+  <span id="ch07-runge-degree-value">5</span>
+</div>
+<div id="ch07-runge-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh07RungeExplorer({
+    plotId: "ch07-runge-demo",
+    sliderId: "ch07-runge-degree",
+    valueId: "ch07-runge-degree-value"
+  });
+});
+</script>
+:::
+
+## 7.4 Piecewise polynomial models
+
+A better strategy is to use low-degree polynomials locally. Let
+$$
+a=t_0<t_1<\cdots<t_K=b
+$$
+be a set of knots that partition the interval $[a,b]$. A piecewise polynomial of degree $d$ has the form
+$$
+S(x)=p_j(x), \qquad t_j\le x < t_{j+1},
+$$
+where each $p_j$ is a polynomial of degree at most $d$.
+
+For example, a piecewise cubic function is
+$$
+S(x)=a_j+b_jx+c_jx^2+d_jx^3,
+\qquad t_j\le x<t_{j+1}.
+$$
+Without constraints, neighboring pieces may not meet. To obtain a smooth curve, we impose continuity conditions at the knots.
+
+### Continuity constraints
+
+A cubic spline is a piecewise cubic polynomial with continuous first and second derivatives. At an interior knot $\xi$, we require
+$$
+S(\xi^-)=S(\xi^+),
+$$
+$$
+S'(\xi^-)=S'(\xi^+),
+$$
+$$
+S''(\xi^-)=S''(\xi^+).
+$$
+Thus the function, slope, and curvature match across pieces.
+
+::: {.theory-box}
+**Cubic spline.** Given knots
+$$
+\xi_1<\xi_2<\cdots<\xi_K,
+$$
+a cubic spline is a function $S$ such that:
+
+1. $S$ is a cubic polynomial on each interval determined by the knots;
+2. $S$ is continuous;
+3. $S'$ is continuous;
+4. $S''$ is continuous.
+:::
+
+This gives local flexibility without the instability of a high-degree global polynomial.
+
+## 7.5 Truncated power basis
+
+A convenient representation of a cubic spline uses the truncated power basis:
+$$
+1,\quad x,\quad x^2,\quad x^3,\quad (x-\xi_1)_+^3,\ldots,(x-\xi_K)_+^3,
+$$
+where
+$$
+(z)_+ = \max(z,0).
+$$
+Thus
+$$
+S(x)=\beta_0+\beta_1x+\beta_2x^2+\beta_3x^3+
+\sum_{k=1}^K \theta_k (x-\xi_k)_+^3.
+$$
+Each term $(x-\xi_k)_+^3$ is zero before the knot and becomes cubic after the knot. This allows the curvature to change at the knot while maintaining smoothness.
+
+For degree $d$, a truncated power spline basis is
+$$
+1,x,x^2,\ldots,x^d,(x-\xi_1)_+^d,\ldots,(x-\xi_K)_+^d.
+$$
+The number of basis functions is
+$$
+M=d+1+K.
+$$
+For cubic splines, $M=4+K$.
+
+::: {.note}
+Truncated power bases are mathematically transparent, but they can be numerically ill-conditioned. In computation, B-splines are often preferred.
+:::
+
+## Interactive 7B: Cubic spline basis functions
+
+The plot below shows polynomial and truncated cubic components. These functions span a spline space. The fitted spline is a linear combination of them.
+
+::: {.interactive-card}
+<div id="ch07-basis-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh07BasisFunctions("ch07-basis-demo");
+});
+</script>
+:::
+
+## 7.6 B-splines
+
+A B-spline basis is another basis for the same type of piecewise polynomial space. Compared with truncated power bases, B-splines have two important computational advantages:
+
+1. **Local support:** each basis function is nonzero only on a small interval.
+2. **Numerical stability:** the design matrix is usually better conditioned.
+
+A spline model using a B-spline basis has the same form
+$$
+\hat f(x)=\sum_{m=1}^M \hat\beta_m B_m(x),
+$$
+where $B_m$ are B-spline basis functions.
+
+Because each basis function has local support, changing one coefficient affects only part of the curve. This is a major advantage for computation and interpretation.
+
+## 7.7 Natural cubic splines
+
+Cubic splines can still behave strangely outside the boundary knots. A natural cubic spline adds linearity constraints in the tails:
+$$
+S''(x)=0 \quad \text{for } x\le \xi_1 \text{ and } x\ge \xi_K.
+$$
+Equivalently, the function is linear beyond the boundary knots.
+
+::: {.theory-box}
+**Natural cubic spline.** A natural cubic spline is a cubic spline satisfying
+$$
+S''(\xi_1)=S''(\xi_K)=0.
+$$
+This reduces boundary oscillation by forcing linear behavior in the tails.
+:::
+
+If a cubic spline has $K$ interior knots, then the unconstrained cubic spline basis has dimension $K+4$. The natural cubic constraints remove two degrees of freedom, so the natural cubic spline space has dimension
+$$
+K+2.
+$$
+This dimension is often called the model's nominal degrees of freedom.
+
+## Interactive 7C: Spline knots and local flexibility
+
+The number of knots controls local flexibility. Too few knots underfit; too many knots can overfit unless regularization is added.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch07-knot-count">Interior knots:</label>
+  <input id="ch07-knot-count" type="range" min="1" max="9" step="1" value="4">
+  <span id="ch07-knot-count-value">4</span>
+</div>
+<div id="ch07-knot-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh07KnotExplorer({
+    plotId: "ch07-knot-demo",
+    sliderId: "ch07-knot-count",
+    valueId: "ch07-knot-count-value"
+  });
+});
+</script>
+:::
+
+## 7.8 Regression splines as least squares
+
+Suppose we choose basis functions $h_1,\ldots,h_M$. Define
+$$
+H_{im}=h_m(x_i).
+$$
+The spline least-squares problem is
+$$
+\hat\beta = \arg\min_\beta \sum_{i=1}^n \left(y_i - \sum_{m=1}^M\beta_mh_m(x_i)\right)^2.
+$$
+In matrix form,
+$$
+\hat\beta = \arg\min_\beta \|y-H\beta\|_2^2.
+$$
+The fitted vector is
+$$
+\hat y = H\hat\beta = S y,
+$$
+where
+$$
+S=H(H^TH)^{-1}H^T
+$$
+when $H^TH$ is invertible. The matrix $S$ is the smoother matrix or hat matrix.
+
+The degrees of freedom are
+$$
+\operatorname{df}=\operatorname{tr}(S).
+$$
+If the basis columns are linearly independent, then
+$$
+\operatorname{df}=M.
+$$
+Thus for unpenalized regression splines, the degrees of freedom equal the number of basis functions used.
+
+## 7.9 Penalized splines
+
+If we add many knots, the spline can be too flexible. Regularization solves this problem by penalizing roughness.
+
+A general penalized least-squares problem is
+$$
+\hat\beta_\lambda
+=
+\arg\min_\beta
+\left\{
+\|y-H\beta\|_2^2 + \lambda \beta^T\Omega\beta
+\right\},
+$$
+where $\Omega$ is a positive semidefinite penalty matrix and $\lambda\ge 0$ controls the penalty strength.
+
+The solution is
+$$
+\hat\beta_\lambda = (H^TH+\lambda\Omega)^{-1}H^Ty.
+$$
+The fitted values are
+$$
+\hat y_\lambda
+=
+H(H^TH+\lambda\Omega)^{-1}H^Ty
+=
+S_\lambda y.
+$$
+The effective degrees of freedom are
+$$
+\operatorname{df}(\lambda)=\operatorname{tr}(S_\lambda).
+$$
+As $\lambda\to 0$, the fit approaches the unpenalized spline. As $\lambda\to\infty$, the fit approaches the lowest-roughness function allowed by the penalty.
+
+::: {.theory-box}
+**Regularization as controlled flexibility.** A large basis gives low approximation bias, while the penalty prevents high variance. Penalized splines separate two design choices:
+
+- choose a rich basis large enough to represent the signal;
+- choose $\lambda$ to control the effective complexity.
+:::
+
+## 7.10 Smoothing splines
+
+A smoothing spline estimates $f$ by solving
+$$
+\hat f_\lambda
+=
+\arg\min_f
+\left\{
+\sum_{i=1}^n (y_i-f(x_i))^2
++
+\lambda\int_a^b \left(f''(t)\right)^2dt
+\right\}.
+$$
+The penalty
+$$
+\int_a^b (f''(t))^2dt
+$$
+measures total curvature. It is small for nearly linear functions and large for wiggly functions.
+
+A remarkable theorem says that the solution is a natural cubic spline with knots at the observed inputs $x_1,\ldots,x_n$. Thus an infinite-dimensional optimization problem reduces to a finite-dimensional spline problem.
+
+::: {.theorem}
+**Smoothing spline theorem, informal version.** Among twice-differentiable functions, the minimizer of
+$$
+\sum_{i=1}^n (y_i-f(x_i))^2
++
+\lambda\int_a^b (f''(t))^2dt
+$$
+is a natural cubic spline with knots at the training inputs.
+:::
+
+The smoother matrix again gives
+$$
+\hat y_\lambda=S_\lambda y,
+$$
+and the effective degrees of freedom are
+$$
+\operatorname{df}(\lambda)=\operatorname{tr}(S_\lambda).
+$$
+
+## Interactive 7D: Penalty strength and effective smoothness
+
+The slider changes $\lambda$. The fitted curve is computed using a Fourier-style smooth basis with increasing roughness penalty. This illustrates the same principle as smoothing splines: penalize curvature to control wiggliness.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch07-lambda-slider">log10(lambda):</label>
+  <input id="ch07-lambda-slider" type="range" min="-3" max="3" step="0.25" value="0">
+  <span id="ch07-lambda-value">0</span>
+</div>
+<div id="ch07-smoothing-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh07SmoothingPenalty({
+    plotId: "ch07-smoothing-demo",
+    sliderId: "ch07-lambda-slider",
+    valueId: "ch07-lambda-value"
+  });
+});
+</script>
+:::
+
+## 7.11 Choosing knots and penalties
+
+There are two broad strategies.
+
+### Strategy A: regression splines with selected knots
+
+Choose a moderate number of knots and fit an unpenalized or lightly penalized spline. Knots can be placed:
+
+- uniformly across the input range;
+- at sample quantiles;
+- at scientifically meaningful thresholds;
+- adaptively by model selection.
+
+This strategy is interpretable and fast, but knot choice matters.
+
+### Strategy B: rich basis plus regularization
+
+Choose many basis functions and use a penalty to control complexity. This is the modern default in many additive modeling frameworks.
+
+The smoothing parameter can be selected by cross-validation:
+$$
+\operatorname{CV}(\lambda)=\frac{1}{K}\sum_{k=1}^K
+\frac{1}{|V_k|}\sum_{i\in V_k}
+\left(y_i-\hat f_{\lambda}^{(-k)}(x_i)\right)^2.
+$$
+For linear smoothers, a related criterion is generalized cross-validation:
+$$
+\operatorname{GCV}(\lambda)
+=
+\frac{\frac{1}{n}\|y-S_\lambda y\|_2^2}
+{\left(1-\frac{\operatorname{tr}(S_\lambda)}{n}\right)^2}.
+$$
+
+## 7.12 Splines for classification and GLMs
+
+Spline features can be used inside generalized linear models. For binary classification, define
+$$
+\eta(x)=\sum_{m=1}^M \beta_mh_m(x),
+$$
+and
+$$
+P(Y=1\mid X=x)=\frac{1}{1+e^{-\eta(x)}}.
+$$
+This is logistic regression with spline-transformed features.
+
+The penalized negative log-likelihood is
+$$
+\ell_\lambda(\beta)
+=
+-
+\sum_{i=1}^n
+\left[y_i\eta_i-\log(1+e^{\eta_i})\right]
++
+\frac{\lambda}{2}\beta^T\Omega\beta.
+$$
+For Poisson responses, we can use
+$$
+\log E[Y\mid X=x]=\sum_{m=1}^M\beta_mh_m(x).
+$$
+Thus spline features extend GLMs without abandoning likelihood-based inference.
+
+## 7.13 Multidimensional splines
+
+For $x=(x_1,\ldots,x_d)$, one option is an additive spline model:
+$$
+f(x)=\beta_0+f_1(x_1)+\cdots+f_d(x_d),
+$$
+where each $f_j$ is a one-dimensional spline. This is the foundation of generalized additive models.
+
+Another option is a tensor-product spline. If $B_j(x_1)$ are basis functions in the first coordinate and $C_k(x_2)$ are basis functions in the second coordinate, then
+$$
+h_{jk}(x_1,x_2)=B_j(x_1)C_k(x_2)
+$$
+are tensor-product basis functions. A two-dimensional spline surface can be written as
+$$
+f(x_1,x_2)=\sum_{j=1}^{M_1}\sum_{k=1}^{M_2}\beta_{jk}B_j(x_1)C_k(x_2).
+$$
+
+Tensor products are powerful but suffer from rapid growth in basis dimension:
+$$
+M = M_1M_2\cdots M_d.
+$$
+This is another appearance of the curse of dimensionality.
+
+## 7.14 Connection to regularization, kernels, and Bayesian modeling
+
+Splines connect several major themes in advanced machine learning.
+
+### Regularization
+
+The penalty
+$$
+\lambda\int (f''(t))^2dt
+$$
+is a smoothness prior in optimization form. It prefers functions with small curvature.
+
+### Kernels and RKHS
+
+Many spline estimators can be interpreted through reproducing kernel Hilbert spaces. The roughness penalty defines a function-space norm, and the representer theorem says the solution has a finite representation in terms of kernel functions evaluated at the training data.
+
+### Bayesian interpretation
+
+A smoothing spline can be interpreted as a posterior mean under a Gaussian process prior whose covariance encodes smoothness. The parameter $\lambda$ is related to the ratio of noise variance to prior function variance.
+
+Thus splines are not merely a practical trick. They are a meeting point of approximation theory, regularization, Bayesian modeling, and kernel methods.
+
+## 7.15 Python example: Runge function and polynomial instability
+
+```{python}
+#| label: ch07-runge-polynomial
+#| fig-cap: "High-degree polynomial fits can oscillate near boundaries."
+import numpy as np
+import matplotlib.pyplot as plt
+from numpy.polynomial import Polynomial
+
+
+def runge(x):
+    return 1 / (1 + 25 * x**2)
+
+x_grid = np.linspace(-1, 1, 500)
+
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.plot(x_grid, runge(x_grid), label="true Runge function", linewidth=2)
+
+for degree in [3, 7, 11, 15]:
+    x_train = np.linspace(-1, 1, degree + 1)
+    y_train = runge(x_train)
+    coefs = Polynomial.fit(x_train, y_train, deg=degree).convert().coef
+    y_hat = Polynomial(coefs)(x_grid)
+    ax.plot(x_grid, y_hat, label=f"degree {degree}", alpha=0.9)
+
+ax.scatter(np.linspace(-1, 1, 16), runge(np.linspace(-1, 1, 16)), s=15)
+ax.set_xlabel("x")
+ax.set_ylabel("f(x)")
+ax.set_title("Runge phenomenon for global polynomial interpolation")
+ax.legend()
+plt.show()
+```
+
+## 7.16 Python example: spline basis with `SplineTransformer`
+
+```{python}
+#| label: ch07-bspline-ridge
+#| fig-cap: "A B-spline basis plus ridge regularization gives a flexible but stable smoother."
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.preprocessing import SplineTransformer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+
+rng = np.random.default_rng(7339)
+n = 90
+x = np.sort(rng.uniform(0, 1, size=n))
+f_true = lambda z: np.sin(2 * np.pi * z) + 0.5 * np.cos(6 * np.pi * z)
+y = f_true(x) + rng.normal(0, 0.25, size=n)
+
+x_grid = np.linspace(0, 1, 500)
+
+model = make_pipeline(
+    SplineTransformer(n_knots=10, degree=3, include_bias=False),
+    Ridge(alpha=1e-2)
+)
+model.fit(x[:, None], y)
+y_grid = model.predict(x_grid[:, None])
+
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.scatter(x, y, s=20, alpha=0.6, label="observed data")
+ax.plot(x_grid, f_true(x_grid), label="true function", linewidth=2)
+ax.plot(x_grid, y_grid, label="B-spline ridge fit", linewidth=2)
+ax.set_xlabel("x")
+ax.set_ylabel("y")
+ax.set_title("Spline regression as linear regression on transformed features")
+ax.legend()
+plt.show()
+```
+
+The important point is that `SplineTransformer` creates the design matrix $H$, and `Ridge` solves
+$$
+\min_\beta \|y-H\beta\|_2^2+\alpha\|\beta\|_2^2.
+$$
+
+## 7.17 Python example: seeing the basis matrix
+
+```{python}
+#| label: ch07-basis-matrix
+#| fig-cap: "B-spline basis functions have local support."
+from sklearn.preprocessing import SplineTransformer
+import numpy as np
+import matplotlib.pyplot as plt
+
+x_grid = np.linspace(0, 1, 300)[:, None]
+spline = SplineTransformer(n_knots=8, degree=3, include_bias=False)
+B = spline.fit_transform(x_grid)
+
+fig, ax = plt.subplots(figsize=(7, 4))
+for j in range(B.shape[1]):
+    ax.plot(x_grid[:, 0], B[:, j], linewidth=1.5)
+ax.set_xlabel("x")
+ax.set_ylabel("basis value")
+ax.set_title("Cubic B-spline basis functions")
+plt.show()
+
+B.shape
+```
+
+The rows of $B$ correspond to input locations, and the columns correspond to basis functions. Local support means most basis functions are zero at most input locations.
+
+## 7.18 Python example: choosing complexity by cross-validation
+
+```{python}
+#| label: ch07-cv-splines
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import KFold, cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import SplineTransformer
+from sklearn.linear_model import Ridge
+
+rng = np.random.default_rng(2026)
+n = 160
+x = np.sort(rng.uniform(0, 1, n))
+y = np.sin(2 * np.pi * x) + 0.4 * np.sin(10 * np.pi * x) + rng.normal(0, 0.25, n)
+
+rows = []
+cv = KFold(n_splits=5, shuffle=True, random_state=1)
+for n_knots in [4, 6, 8, 10, 14, 18]:
+    for alpha in [1e-4, 1e-3, 1e-2, 1e-1, 1.0]:
+        model = make_pipeline(
+            SplineTransformer(n_knots=n_knots, degree=3, include_bias=False),
+            Ridge(alpha=alpha)
+        )
+        scores = cross_val_score(model, x[:, None], y, cv=cv, scoring="neg_mean_squared_error")
+        rows.append({
+            "n_knots": n_knots,
+            "alpha": alpha,
+            "cv_mse": -scores.mean()
+        })
+
+cv_table = pd.DataFrame(rows).sort_values("cv_mse")
+cv_table.head(10)
+```
+
+This code treats spline modeling as ordinary model selection: choose the basis dimension and penalty by validation performance.
+
+## 7.19 Python example: smoothing splines with SciPy
+
+```{python}
+#| label: ch07-scipy-smoothing-spline
+#| fig-cap: "The smoothing parameter controls the tradeoff between fidelity and smoothness."
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.interpolate import UnivariateSpline
+
+rng = np.random.default_rng(19)
+x = np.sort(rng.uniform(0, 1, 120))
+y = np.sin(2 * np.pi * x) + rng.normal(0, 0.25, size=x.size)
+x_grid = np.linspace(0, 1, 500)
+
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.scatter(x, y, s=15, alpha=0.5, label="data")
+
+for s in [0.5, 3.0, 8.0]:
+    smooth = UnivariateSpline(x, y, s=s)
+    ax.plot(x_grid, smooth(x_grid), label=f"s={s}")
+
+ax.set_xlabel("x")
+ax.set_ylabel("y")
+ax.set_title("Smoothing splines")
+ax.legend()
+plt.show()
+```
+
+In `UnivariateSpline`, the parameter `s` is not exactly the same symbol as $\lambda$, but it plays the same practical role: it controls the amount of smoothing.
+
+## 7.20 Python example: spline logistic regression
+
+```{python}
+#| label: ch07-spline-logistic
+#| fig-cap: "Spline features allow nonlinear decision probabilities while retaining logistic-regression structure."
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import SplineTransformer
+from sklearn.linear_model import LogisticRegression
+
+rng = np.random.default_rng(314)
+n = 250
+x = np.sort(rng.uniform(0, 1, size=n))
+eta = -2.0 + 5.0 * np.sin(2 * np.pi * x)
+p = 1 / (1 + np.exp(-eta))
+y = rng.binomial(1, p)
+
+model = make_pipeline(
+    SplineTransformer(n_knots=8, degree=3, include_bias=False),
+    LogisticRegression(C=10.0, max_iter=500)
+)
+model.fit(x[:, None], y)
+
+x_grid = np.linspace(0, 1, 500)
+p_hat = model.predict_proba(x_grid[:, None])[:, 1]
+p_true = 1 / (1 + np.exp(-(-2.0 + 5.0 * np.sin(2 * np.pi * x_grid))))
+
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.scatter(x, y, s=12, alpha=0.35, label="binary observations")
+ax.plot(x_grid, p_true, label="true probability", linewidth=2)
+ax.plot(x_grid, p_hat, label="spline logistic estimate", linewidth=2)
+ax.set_xlabel("x")
+ax.set_ylabel("P(Y=1 | X=x)")
+ax.set_ylim(-0.05, 1.05)
+ax.set_title("Spline logistic regression")
+ax.legend()
+plt.show()
+```
+
+## 7.21 Python example: tensor-product spline features
+
+```{python}
+#| label: ch07-tensor-product-splines
+import numpy as np
+from sklearn.preprocessing import SplineTransformer
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_squared_error
+
+rng = np.random.default_rng(123)
+n = 600
+X = rng.uniform(0, 1, size=(n, 2))
+y = np.sin(2 * np.pi * X[:, 0]) * np.cos(2 * np.pi * X[:, 1]) + rng.normal(0, 0.1, n)
+
+# Build one-dimensional spline bases for each coordinate.
+sx = SplineTransformer(n_knots=7, degree=3, include_bias=False)
+sz = SplineTransformer(n_knots=7, degree=3, include_bias=False)
+Bx = sx.fit_transform(X[:, [0]])
+Bz = sz.fit_transform(X[:, [1]])
+
+# Tensor product basis: all pairwise products Bx_j * Bz_k.
+B_tensor = np.einsum("ij,ik->ijk", Bx, Bz).reshape(n, -1)
+
+model = Ridge(alpha=1e-2)
+model.fit(B_tensor, y)
+y_hat = model.predict(B_tensor)
+
+print("Tensor basis shape:", B_tensor.shape)
+print("Training MSE:", mean_squared_error(y, y_hat))
+```
+
+The tensor-product basis dimension grows as the product of one-dimensional basis dimensions. This works well in two or three dimensions, but quickly becomes expensive in high dimension.
+
+## 7.22 AI-assisted learning box
+
+::: {.ai-box}
+**Prompt 1: Explain the modeling idea.**  
+"I am learning splines in advanced machine learning. Explain why a nonlinear spline regression model is still a linear regression model in the coefficients. Use the design matrix $H$, the coefficient vector $\beta$, and the fitted values $\hat y=H\hat\beta$."
+:::
+
+::: {.ai-box}
+**Prompt 2: Check a derivation.**  
+"Derive the penalized spline estimator
+$$
+\hat\beta_\lambda=(H^TH+\lambda\Omega)^{-1}H^Ty.
+$$
+Start from the objective
+$$
+\|y-H\beta\|_2^2+\lambda\beta^T\Omega\beta.
+$$
+Clearly state any matrix-calculus rule you use."
+:::
+
+::: {.ai-box}
+**Prompt 3: Find a failure mode.**  
+"Give a concrete example where a spline model can fail or mislead. Discuss knot placement, extrapolation, high-dimensional tensor products, and overfitting. Then suggest diagnostics."
+:::
+
+::: {.warning}
+Do not accept an AI-generated spline formula without checking the basis definition. Different software packages use different conventions for intercepts, boundary knots, interior knots, and degrees of freedom.
+:::
+
+## 7.23 Common mistakes
+
+1. **Confusing polynomial degree with flexibility.** A high-degree global polynomial is not the same as a flexible local spline.
+2. **Using too few knots.** This can underfit even if the spline degree is cubic.
+3. **Using too many knots without regularization.** This can overfit noise.
+4. **Ignoring boundary behavior.** Natural splines often extrapolate more safely than unconstrained cubic splines.
+5. **Interpreting coefficients directly.** Individual spline coefficients are usually not directly meaningful; the fitted function and its derivatives are more interpretable.
+6. **Using tensor products blindly.** Tensor-product splines can explode in dimension.
+7. **Forgetting the GLM scale.** In spline logistic or Poisson regression, the spline is applied to the linear predictor, not directly to the probability or mean unless using the inverse link.
+
+## 7.24 Summary
+
+Splines are a central tool for modern statistical learning because they combine flexibility, interpretability, and computational tractability.
+
+The main ideas are:
+
+- A basis expansion writes
+  $$
+  f(x)=\sum_m \beta_m h_m(x).
+  $$
+- Polynomial regression is simple but global and can oscillate.
+- Piecewise polynomials give local flexibility.
+- Cubic splines impose continuity of the function and its first two derivatives.
+- Natural cubic splines improve boundary behavior.
+- Penalized splines control roughness through regularization.
+- Smoothing splines solve a penalized function-space problem and produce natural cubic splines.
+- Effective degrees of freedom are measured by
+  $$
+  \operatorname{df}(\lambda)=\operatorname{tr}(S_\lambda).
+  $$
+- Spline features can be used inside regression, classification, and GLMs.
+- Additive spline models lead to GAMs.
+
+## 7.25 Exercises
+
+### Conceptual exercises
+
+1. Explain why high-degree global polynomials may behave poorly near boundaries.
+2. What is the difference between a knot and a basis function?
+3. Why does a natural cubic spline have better tail behavior than an unconstrained cubic spline?
+4. Explain the difference between nominal degrees of freedom and effective degrees of freedom.
+5. Why is a spline model nonlinear in $x$ but linear in $\beta$?
+
+### Mathematical exercises
+
+1. Let $H$ be a full-rank spline design matrix. Show that the unpenalized fitted values are
+   $$
+   \hat y=H(H^TH)^{-1}H^Ty.
+   $$
+2. Let
+   $$
+   J(\beta)=\|y-H\beta\|_2^2+\lambda\beta^T\Omega\beta.
+   $$
+   Derive the normal equations for the minimizer.
+3. Show that when $\Omega=I$, the penalized spline estimator is ridge regression in spline features.
+4. For a cubic spline with $K$ interior knots, count the dimension of the truncated power basis.
+5. Explain why the penalty $\int (f''(t))^2dt$ does not penalize linear functions.
+
+### Computational exercises
+
+1. Simulate data from $y=\sin(2\pi x)+\varepsilon$ and compare polynomial regression, B-spline regression, and smoothing splines.
+2. Use cross-validation to choose the number of knots and ridge penalty in a spline model.
+3. Fit a spline logistic regression model to simulated binary data with nonlinear log-odds.
+4. Compare extrapolation from polynomial regression and natural cubic splines.
+5. Construct a tensor-product spline surface for two-dimensional regression and report how the basis dimension changes with the number of knots.
+
+## 7.26 Mini-project: interpretable nonlinear modeling
+
+Choose a dataset with a continuous predictor and a response that may have a nonlinear relationship. Examples include:
+
+- housing price versus living area;
+- insurance claim frequency versus driver age;
+- disease risk versus biomarker level;
+- energy usage versus temperature;
+- exam performance versus study time.
+
+Your report should include:
+
+1. a baseline linear model;
+2. a polynomial regression model;
+3. a spline regression or spline GLM;
+4. cross-validation for model complexity;
+5. a plot of the fitted functions;
+6. a short discussion of interpretability and extrapolation;
+7. an AI-assisted verification appendix listing what you asked an AI assistant and what you checked manually.
+
+## References and further reading
+
+- Hastie, Tibshirani, and Friedman, *The Elements of Statistical Learning*, chapters on basis expansions and regularization.
+- James, Witten, Hastie, and Tibshirani, *An Introduction to Statistical Learning*, chapters on nonlinear modeling.
+- Green and Silverman, *Nonparametric Regression and Generalized Linear Models*.
+- Wood, *Generalized Additive Models: An Introduction with R*.

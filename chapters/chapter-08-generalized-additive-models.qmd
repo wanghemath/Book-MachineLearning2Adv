@@ -1,0 +1,1173 @@
+---
+title: "Chapter 8. Generalized Additive Models"
+---
+
+::: {.hero-box}
+**Part:** Generalized Linear and Additive Models  
+**Chapter goal:** Generalized additive models combine the probability structure of GLMs with the flexibility of smooth additive functions. The goal is to learn nonlinear effects one variable at a time, while preserving interpretability, uncertainty-aware modeling, and regularized control of complexity.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain how generalized additive models extend linear models, GLMs, and additive models.
+2. Write the GAM model
+   $$
+   g(\mu(x))=\beta_0+f_1(x_1)+\cdots+f_p(x_p)
+   $$
+   and identify the role of the link function, smooth functions, and regularization.
+3. Derive penalized least-squares fitting for Gaussian additive models.
+4. Explain the identifiability constraint imposed on each smooth term.
+5. Derive the adjusted-response update used in backfitting.
+6. Interpret backfitting as a coordinate-wise or Gauss-Seidel algorithm.
+7. Fit GAM-style models in Python using spline bases and penalized regression.
+8. Extend the Gaussian additive model to logistic and Poisson GAMs.
+9. Interpret fitted component functions and diagnose when additivity is too restrictive.
+10. Use AI assistants responsibly to check formulas, generate diagnostics, and explain component functions without replacing mathematical verification.
+
+::: {.note}
+This chapter follows the lecture-note sequence on generalized additive models: GAMs as nonlinear extensions of GLMs, the connection among linear models, GLMs, additive models, and GAMs, additive cubic smoothing splines, and one-variable-at-a-time backfitting.
+:::
+
+## 8.1 Why generalized additive models?
+
+The previous chapters developed three important ideas.
+
+First, **linear models** are interpretable and stable:
+$$
+E[Y\mid X=x]=\beta_0+\beta_1x_1+\cdots+\beta_px_p.
+$$
+They are easy to fit, easy to explain, and often surprisingly strong baselines.
+
+Second, **generalized linear models** adapt linear modeling to different response types:
+$$
+g(\mu(x))=\beta_0+\beta_1x_1+\cdots+\beta_px_p,
+\qquad \mu(x)=E[Y\mid X=x].
+$$
+For example:
+
+- Gaussian regression uses $g(\mu)=\mu$.
+- Logistic regression uses $g(\mu)=\log\left(\frac{\mu}{1-\mu}\right)$.
+- Poisson regression uses $g(\mu)=\log(\mu)$.
+
+Third, **splines** allow nonlinear effects while keeping linear algebra:
+$$
+f_j(x_j)=\sum_{m=1}^{M_j}\theta_{jm}h_{jm}(x_j).
+$$
+The function is nonlinear in the input $x_j$, but linear in the parameters $\theta_{jm}$.
+
+A generalized additive model combines all three ideas.
+
+::: {.theory-box}
+**Generalized additive model.** A generalized additive model, or GAM, has the form
+$$
+g(\mu(x))
+=
+\beta_0+f_1(x_1)+f_2(x_2)+\cdots+f_p(x_p),
+\qquad
+\mu(x)=E[Y\mid X=x].
+$$
+The response distribution is usually chosen from an exponential family, as in GLMs. The predictor is additive in one-dimensional smooth functions $f_j$.
+:::
+
+The lecture notes describe GAMs as combining generalized linear models and additive models into a flexible modeling platform. This is exactly the right mental picture:
+$$
+\text{GAM}
+=
+\text{GLM response model}
++
+\text{additive nonlinear predictor}
++
+\text{regularization}.
+$$
+
+GAMs are useful because they sit between two extremes:
+
+- A GLM may be too rigid because each covariate enters linearly on the link scale.
+- A fully nonparametric multivariate smoother may be too flexible and suffer from the curse of dimensionality.
+
+A GAM assumes that much of the structure can be captured by a sum of low-dimensional effects:
+$$
+\eta(x)=\beta_0+f_1(x_1)+\cdots+f_p(x_p).
+$$
+This reduces a difficult $p$-dimensional smoothing problem to several one-dimensional smoothing problems.
+
+## 8.2 Linear models, GLMs, additive models, and GAMs
+
+Let
+$$
+\mu(x)=E[Y\mid X=x].
+$$
+The following table summarizes the hierarchy.
+
+| Model | Mean/link structure | Typical response |
+|---|---|---|
+| Linear model | $\mu(x)=\beta_0+\sum_j\beta_jx_j$ | Gaussian |
+| GLM | $g(\mu(x))=\beta_0+\sum_j\beta_jx_j$ | Gaussian, Bernoulli, Poisson, Gamma |
+| Additive model | $\mu(x)=\beta_0+\sum_j f_j(x_j)$ | Usually Gaussian |
+| GAM | $g(\mu(x))=\beta_0+\sum_j f_j(x_j)$ | Exponential-family response |
+
+A linear model is a special case of a GAM. If
+$$
+f_j(x_j)=\beta_jx_j,
+$$
+then
+$$
+g(\mu(x))=\beta_0+\sum_{j=1}^p\beta_jx_j,
+$$
+which is a GLM.
+
+A polynomial additive model is also a special case. For example,
+$$
+\mu(x_1,x_2)
+=\beta_0
++\beta_1x_1+\beta_2x_1^2
++\beta_3x_2+\beta_4x_2^2.
+$$
+This can be written as
+$$
+\mu(x_1,x_2)=\beta_0+f_1(x_1)+f_2(x_2),
+$$
+where
+$$
+f_1(x_1)=\beta_1x_1+\beta_2x_1^2,
+\qquad
+f_2(x_2)=\beta_3x_2+\beta_4x_2^2.
+$$
+
+A spline GAM replaces the fixed polynomial form by a learned smooth curve:
+$$
+f_j(x_j)=\sum_{m=1}^{M_j}\theta_{jm}h_{jm}(x_j).
+$$
+
+::: {.note}
+The phrase **additive** does not mean the model is linear in the raw inputs. It means that the predictor is a sum of one-dimensional component functions. Each component function may be highly nonlinear.
+:::
+
+## 8.3 Interactive module: additive decomposition
+
+The figure below shows a true additive model. The total prediction is the sum of three component functions. Change the strength of the third component to see how the partial effects combine.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch08-additive-strength">Strength of $f_3$:</label>
+  <input id="ch08-additive-strength" type="range" min="0" max="2" step="0.05" value="1">
+  <span id="ch08-additive-strength-value">1.00</span>
+</div>
+<div id="ch08-additive-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh08AdditiveDecomposition({
+    plotId: "ch08-additive-demo",
+    sliderId: "ch08-additive-strength",
+    valueId: "ch08-additive-strength-value"
+  });
+});
+</script>
+:::
+
+## 8.4 Additive cubic smoothing spline model
+
+For the Gaussian case, suppose
+$$
+y_i=\beta_0+f_1(x_{i1})+\cdots+f_p(x_{ip})+\varepsilon_i,
+\qquad
+\varepsilon_i\sim N(0,\sigma^2).
+$$
+If each $f_j$ is allowed to be any sufficiently smooth function, the model can overfit. We therefore penalize roughness.
+
+Let $f_j$ belong to a smooth function space on an interval $[a_j,b_j]$. A common penalty is
+$$
+\int_{a_j}^{b_j}\{f_j''(t)\}^2\,dt.
+$$
+This is the same curvature penalty used in smoothing splines.
+
+The penalized objective is
+$$
+\min_{\beta_0,f_1,\dots,f_p}
+\left\{
+\sum_{i=1}^n
+\left(y_i-\beta_0-\sum_{j=1}^p f_j(x_{ij})\right)^2
++
+\sum_{j=1}^p\lambda_j
+\int_{a_j}^{b_j}\{f_j''(t)\}^2\,dt
+\right\}.
+$$
+
+The smoothing parameter $\lambda_j$ controls the roughness of the $j$th component:
+
+- $\lambda_j=0$ allows a very flexible interpolating function.
+- Large $\lambda_j$ forces $f_j$ to be close to linear.
+- Intermediate $\lambda_j$ balances fit and smoothness.
+
+::: {.theory-box}
+**Additive smoothing spline estimator.** For a Gaussian additive model, the fitted function is
+$$
+\hat\mu(x)=\hat\beta_0+\n\hat f_1(x_1)+\cdots+\hat f_p(x_p),
+$$
+where each $\hat f_j$ is a cubic smoothing spline in the coordinate $x_j$.
+:::
+
+This formulation is attractive because each component is a one-dimensional smooth. That keeps visualization and interpretation possible even when $p$ is moderately large.
+
+## 8.5 Identifiability and centering constraints
+
+The additive decomposition is not unique unless we impose constraints. For example,
+$$
+\beta_0+f_1(x_1)+f_2(x_2)
+=
+(\beta_0-c_1-c_2)+(f_1(x_1)+c_1)+(f_2(x_2)+c_2).
+$$
+The prediction is unchanged, but the intercept and component functions have shifted.
+
+To fix this, we usually impose empirical centering constraints:
+$$
+\sum_{i=1}^n f_j(x_{ij})=0,
+\qquad j=1,\dots,p.
+$$
+Then $\beta_0$ represents the empirical average on the link scale:
+$$
+\hat\beta_0=\frac{1}{n}\sum_{i=1}^n y_i
+$$
+for the Gaussian identity-link case.
+
+For non-Gaussian GAMs, the intercept is still interpreted on the link scale, not necessarily on the original response scale.
+
+::: {.warning}
+A GAM component plot is meaningful only after centering conventions are fixed. The vertical level of an individual $\hat f_j$ is not absolute; it is defined relative to the intercept and the centering constraint.
+:::
+
+## 8.6 Basis representation of GAMs
+
+In computation, we rarely optimize over infinite-dimensional function spaces directly. Instead, we use basis expansions. For each feature $x_j$, choose basis functions
+$$
+h_{j1},h_{j2},\dots,h_{jM_j}.
+$$
+Then write
+$$
+f_j(x_j)=\sum_{m=1}^{M_j}\theta_{jm}h_{jm}(x_j).
+$$
+The additive predictor becomes
+$$
+\eta(x)
+=
+\beta_0+
+\sum_{j=1}^p\sum_{m=1}^{M_j}\theta_{jm}h_{jm}(x_j).
+$$
+This is linear in the parameters $\theta_{jm}$.
+
+Let $B_j$ be the $n\times M_j$ basis matrix for feature $j$:
+$$
+(B_j)_{im}=h_{jm}(x_{ij}).
+$$
+Let
+$$
+B=[\mathbf 1, B_1,\dots,B_p].
+$$
+Then a Gaussian basis-GAM can be fitted by penalized least squares:
+$$
+\min_\theta \|y-B\theta\|_2^2+\theta^TP\theta,
+$$
+where $P$ is a block diagonal penalty matrix.
+
+If $P=\lambda I$, the solution is ridge regression in spline features:
+$$
+\hat\theta=(B^TB+P)^{-1}B^Ty.
+$$
+
+::: {.note}
+This basis view connects GAMs directly to the previous chapters: spline bases from Chapter 7, GLM likelihoods from Chapter 5, and model complexity from Chapter 3.
+:::
+
+## 8.7 Penalized likelihood for general GAMs
+
+For an exponential-family response, the GLM log-likelihood has the form
+$$
+\ell(\theta)=\sum_{i=1}^n\ell_i(\eta_i),
+\qquad
+\eta_i=\beta_0+\sum_{j=1}^p f_j(x_{ij}).
+$$
+A penalized GAM solves
+$$
+\max_{\beta_0,f_1,\dots,f_p}
+\left\{
+\ell(\beta_0,f_1,\dots,f_p)
+-
+\frac{1}{2}\sum_{j=1}^p\lambda_jJ(f_j)
+\right\},
+$$
+where
+$$
+J(f_j)=\int\{f_j''(t)\}^2\,dt
+$$
+or a discrete analog based on spline coefficients.
+
+Equivalently, using a negative log-likelihood loss,
+$$
+\min
+\left\{
+-\ell(\beta_0,f_1,\dots,f_p)
++
+\frac{1}{2}\sum_{j=1}^p\lambda_jJ(f_j)
+\right\}.
+$$
+
+Common choices include:
+
+| Response | Distribution | Link | GAM form |
+|---|---|---|---|
+| continuous | Gaussian | identity | $\mu(x)=\beta_0+\sum_j f_j(x_j)$ |
+| binary | Bernoulli | logit | $\log\frac{p(x)}{1-p(x)}=\beta_0+\sum_j f_j(x_j)$ |
+| count | Poisson | log | $\log\mu(x)=\beta_0+\sum_j f_j(x_j)$ |
+| positive continuous | Gamma | log or inverse | $g(\mu(x))=\beta_0+\sum_j f_j(x_j)$ |
+
+## 8.8 Backfitting: one variable at a time
+
+The additive structure suggests a simple iterative algorithm. Suppose first that the response is Gaussian and the link is the identity:
+$$
+y_i=\beta_0+f_1(x_{i1})+\cdots+f_p(x_{ip})+\varepsilon_i.
+$$
+
+If all functions except $f_j$ are fixed, define the partial residual
+$$
+z_{ij}=y_i-\beta_0-\sum_{k\ne j}f_k(x_{ik}).
+$$
+Then
+$$
+z_{ij}\approx f_j(x_{ij})+\varepsilon_i.
+$$
+So fitting $f_j$ reduces to a one-dimensional smoothing problem.
+
+If $S_j$ is the smoother matrix for the $j$th coordinate, then the update is
+$$
+\hat f_j \leftarrow S_j z_j,
+$$
+where
+$$
+z_j=
+\begin{bmatrix}
+z_{1j}\\
+z_{2j}\\
+\vdots\\
+z_{nj}
+\end{bmatrix}.
+$$
+After updating, we center the fitted vector:
+$$
+\hat f_j\leftarrow \hat f_j-\frac{1}{n}\sum_{i=1}^n\hat f_j(x_{ij}).
+$$
+
+::: {.theory-box}
+**Backfitting algorithm for Gaussian additive models.**
+
+1. Initialize
+   $$
+   \hat\beta_0=\bar y,
+   \qquad
+   \hat f_j=0,\quad j=1,\dots,p.
+   $$
+2. Repeat until convergence:
+   for $j=1,\dots,p$,
+   $$
+   z_{ij}=y_i-\hat\beta_0-\sum_{k\ne j}\hat f_k(x_{ik}),
+   $$
+   fit a one-dimensional smoother
+   $$
+   \hat f_j\leftarrow S_jz_j,
+   $$
+   then center $\hat f_j$.
+:::
+
+This is analogous to Gauss-Seidel iteration: hold all other components fixed, update one component, then move to the next.
+
+## 8.9 Interactive module: backfitting by partial residuals
+
+The interactive figure below shows how an additive model is assembled by repeatedly fitting one component to the current partial residual.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch08-backfit-iter">Backfitting iteration:</label>
+  <input id="ch08-backfit-iter" type="range" min="0" max="8" step="1" value="0">
+  <span id="ch08-backfit-iter-value">0</span>
+</div>
+<div id="ch08-backfit-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh08Backfitting({
+    plotId: "ch08-backfit-demo",
+    sliderId: "ch08-backfit-iter",
+    valueId: "ch08-backfit-iter-value"
+  });
+});
+</script>
+:::
+
+## 8.10 Backfitting as projection and smoothing
+
+Backfitting has a useful linear algebra interpretation. Suppose each smoother $S_j$ is a linear map from $\mathbb R^n$ to $\mathbb R^n$.
+
+For each $j$, the update is
+$$
+\hat f_j\leftarrow S_j\left(y-\hat\beta_0-\sum_{k\ne j}\hat f_k\right).
+$$
+This resembles coordinate descent, except the coordinate blocks are function estimates evaluated at data points.
+
+At convergence, the fitted components satisfy the system
+$$
+\hat f_j
+=
+S_j\left(y-\hat\beta_0-\sum_{k\ne j}\hat f_k\right),
+\qquad j=1,\dots,p.
+$$
+
+The algorithm is easy to understand but can be computationally expensive if repeated many times, especially inside cross-validation. Modern GAM software often uses more efficient penalized regression and penalized IRLS formulations, but the backfitting idea remains conceptually important.
+
+## 8.11 Effective degrees of freedom for GAMs
+
+For a linear smoother,
+$$
+\hat y=S_\lambda y.
+$$
+The effective degrees of freedom are
+$$
+\operatorname{df}(\lambda)=\operatorname{tr}(S_\lambda).
+$$
+
+For an additive model, each component has its own smoother. A rough approximation is
+$$
+\operatorname{df}_{\text{GAM}}
+\approx
+1+\sum_{j=1}^p \operatorname{df}_j,
+$$
+where $1$ accounts for the intercept and $\operatorname{df}_j$ is the effective degrees of freedom of the $j$th smooth.
+
+This is not always exact because the components interact through centering and residual updates, but it gives the right intuition:
+
+- more basis functions increase potential complexity;
+- stronger penalties reduce effective complexity;
+- additive structure avoids the full tensor-product explosion.
+
+Compare this with a full tensor-product spline in $p$ dimensions. If each feature has $M$ basis functions, a full interaction basis may require $M^p$ terms. A purely additive model uses only about $pM$ terms.
+
+::: {.note}
+This is how GAMs fight the curse of dimensionality: they replace a general multivariate function $f(x_1,\dots,x_p)$ by a sum of one-dimensional functions.
+:::
+
+## 8.12 Logistic GAMs
+
+For binary classification,
+$$
+Y_i\in\{0,1\},
+\qquad
+Y_i\mid X_i=x_i\sim \operatorname{Bernoulli}(p_i).
+$$
+A logistic GAM is
+$$
+\log\frac{p_i}{1-p_i}
+=
+\beta_0+f_1(x_{i1})+\cdots+f_p(x_{ip}).
+$$
+Thus
+$$
+p_i=\frac{1}{1+\exp[-\eta_i]},
+\qquad
+\eta_i=\beta_0+\sum_{j=1}^p f_j(x_{ij}).
+$$
+
+Each component $f_j$ describes how feature $x_j$ changes the **log-odds** of class $1$, holding the other additive components fixed.
+
+For example, if $f_1(x_1)$ increases sharply after a threshold, then the log-odds of $Y=1$ increase sharply after that threshold.
+
+## 8.13 Poisson GAMs
+
+For count data,
+$$
+Y_i\mid X_i=x_i\sim \operatorname{Poisson}(\mu_i).
+$$
+A Poisson GAM is
+$$
+\log\mu_i
+=
+\beta_0+f_1(x_{i1})+\cdots+f_p(x_{ip}).
+$$
+Thus
+$$
+\mu_i=\exp\left(\beta_0+\sum_{j=1}^p f_j(x_{ij})\right).
+$$
+
+Each component $f_j$ describes a multiplicative effect on the expected count. If $f_j$ increases by $c$, then the expected count is multiplied by $e^c$, holding other components fixed.
+
+With an exposure variable $t_i$, we use
+$$
+\log\mu_i
+=
+\log t_i+
+\beta_0+\sum_{j=1}^p f_j(x_{ij}),
+$$
+where $\log t_i$ is an offset.
+
+## 8.14 Interactive module: link functions in GAMs
+
+The same additive predictor $\eta$ has different meanings depending on the link function. This interactive module compares identity, logistic, and log links.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch08-link-scale">Curvature of additive predictor:</label>
+  <input id="ch08-link-scale" type="range" min="0.3" max="2.0" step="0.05" value="1.0">
+  <span id="ch08-link-scale-value">1.00</span>
+</div>
+<div id="ch08-link-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh08LinkFunctions({
+    plotId: "ch08-link-demo",
+    sliderId: "ch08-link-scale",
+    valueId: "ch08-link-scale-value"
+  });
+});
+</script>
+:::
+
+## 8.15 Fitting GAMs with spline bases in Python
+
+One practical way to fit a GAM is to transform each feature into spline basis functions and then fit a penalized model. This approach uses only standard tools from `scikit-learn`.
+
+### Example 1: Gaussian additive model with spline features
+
+```{python}
+#| label: ch08-gaussian-gam-spline-basis
+#| fig-cap: "A GAM-style regression model fitted by spline basis expansion and ridge regularization."
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.preprocessing import SplineTransformer, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import Ridge, LinearRegression
+from sklearn.metrics import mean_squared_error
+from sklearn.model_selection import train_test_split
+
+rng = np.random.default_rng(7339)
+n = 500
+x1 = rng.uniform(0, 1, n)
+x2 = rng.uniform(0, 1, n)
+x3 = rng.uniform(0, 1, n)
+X = np.column_stack([x1, x2, x3])
+
+f1 = lambda x: 1.6 * np.sin(2 * np.pi * x)
+f2 = lambda x: 2.0 * (x - 0.5) ** 2
+f3 = lambda x: -1.2 * np.exp(-20 * (x - 0.65) ** 2)
+y = 1.0 + f1(x1) + f2(x2) + f3(x3) + rng.normal(0, 0.25, n)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.30, random_state=42
+)
+
+spline_features = ColumnTransformer(
+    transformers=[
+        ("x1_spline", SplineTransformer(n_knots=8, degree=3, include_bias=False), [0]),
+        ("x2_spline", SplineTransformer(n_knots=8, degree=3, include_bias=False), [1]),
+        ("x3_spline", SplineTransformer(n_knots=8, degree=3, include_bias=False), [2]),
+    ],
+    remainder="drop",
+)
+
+gam_ridge = Pipeline(
+    steps=[
+        ("splines", spline_features),
+        ("scale", StandardScaler(with_mean=False)),
+        ("ridge", Ridge(alpha=1.0)),
+    ]
+)
+
+linear = LinearRegression()
+linear.fit(X_train, y_train)
+gam_ridge.fit(X_train, y_train)
+
+pred_linear = linear.predict(X_test)
+pred_gam = gam_ridge.predict(X_test)
+
+print("Linear test MSE:", round(mean_squared_error(y_test, pred_linear), 4))
+print("GAM-style spline test MSE:", round(mean_squared_error(y_test, pred_gam), 4))
+
+# Plot fitted partial dependence for x1 by varying x1 and holding others fixed.
+grid = np.linspace(0, 1, 200)
+X_ref = np.tile(X_train.mean(axis=0), (len(grid), 1))
+X_ref[:, 0] = grid
+partial_x1 = gam_ridge.predict(X_ref)
+
+plt.figure(figsize=(7, 4))
+plt.plot(grid, partial_x1 - partial_x1.mean(), label="estimated centered effect")
+plt.plot(grid, f1(grid) - f1(grid).mean(), linestyle="--", label="true centered effect")
+plt.xlabel("x1")
+plt.ylabel("centered contribution")
+plt.legend()
+plt.show()
+```
+
+This is not a complete production GAM implementation, but it captures the main idea:
+
+1. replace each feature by a smooth basis expansion;
+2. concatenate all basis columns;
+3. fit a penalized regression model;
+4. inspect the contribution of each feature.
+
+### Why use ridge after spline expansion?
+
+Spline bases can be flexible. If we add many knots, the basis dimension increases. Ridge regularization controls coefficient size:
+$$
+\min_\theta \|y-B\theta\|_2^2+\alpha\|\theta\|_2^2.
+$$
+This is a simple discrete analog of the smoothing-spline penalty.
+
+## 8.16 Extracting and plotting partial effects
+
+A fitted GAM is often interpreted through component functions. In a basis model,
+$$
+\hat f_j(x_j)=\sum_{m=1}^{M_j}\hat\theta_{jm}h_{jm}(x_j).
+$$
+If we use a black-box pipeline, a simple way to visualize the effect of feature $j$ is:
+
+1. create a grid of values for $x_j$;
+2. hold all other features at reference values;
+3. predict over the grid;
+4. center the resulting curve.
+
+```{python}
+#| label: ch08-partial-effect-function
+#| fig-cap: "Partial-effect plots for three smooth components."
+def centered_partial_effect(model, X_reference, feature_index, grid):
+    X_grid = np.tile(X_reference, (len(grid), 1))
+    X_grid[:, feature_index] = grid
+    effect = model.predict(X_grid)
+    return effect - effect.mean()
+
+x_ref = X_train.mean(axis=0)
+grid = np.linspace(0, 1, 200)
+
+estimated_effects = [
+    centered_partial_effect(gam_ridge, x_ref, j, grid)
+    for j in range(3)
+]
+true_effects = [
+    f1(grid) - f1(grid).mean(),
+    f2(grid) - f2(grid).mean(),
+    f3(grid) - f3(grid).mean(),
+]
+
+for j in range(3):
+    plt.figure(figsize=(7, 4))
+    plt.plot(grid, estimated_effects[j], label=f"estimated f{j+1}")
+    plt.plot(grid, true_effects[j], linestyle="--", label=f"true f{j+1}")
+    plt.xlabel(f"x{j+1}")
+    plt.ylabel("centered contribution")
+    plt.legend()
+    plt.show()
+```
+
+::: {.warning}
+Partial-effect plots from a GAM are not causal effects. They describe the fitted predictive relationship under the model and the chosen reference convention.
+:::
+
+## 8.17 Backfitting from scratch
+
+The following example implements a simple backfitting algorithm using one-dimensional polynomial-spline-like smoothers. To keep dependencies minimal, we build a Gaussian radial basis smoother matrix.
+
+Given one feature vector $x_j$, define a smoother matrix
+$$
+(S_j)_{ik}
+=
+\frac{\exp\left[-\frac{(x_{ij}-x_{kj})^2}{2h_j^2}\right]}
+{\sum_{\ell=1}^n\exp\left[-\frac{(x_{ij}-x_{\ell j})^2}{2h_j^2}\right]}.
+$$
+Then
+$$
+\hat f_j=S_jz_j.
+$$
+
+```{python}
+#| label: ch08-backfitting-from-scratch
+#| fig-cap: "Simple Gaussian-kernel backfitting for a two-variable additive model."
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(2026)
+n = 220
+x1 = rng.uniform(0, 1, n)
+x2 = rng.uniform(0, 1, n)
+X = np.column_stack([x1, x2])
+
+f1_true = lambda x: np.sin(2 * np.pi * x)
+f2_true = lambda x: 1.5 * (x - 0.5) ** 2
+
+y = 0.5 + f1_true(x1) + f2_true(x2) + rng.normal(0, 0.18, n)
+
+def smoother_matrix(x, bandwidth):
+    d2 = (x[:, None] - x[None, :]) ** 2
+    W = np.exp(-d2 / (2 * bandwidth ** 2))
+    return W / W.sum(axis=1, keepdims=True)
+
+S1 = smoother_matrix(x1, bandwidth=0.08)
+S2 = smoother_matrix(x2, bandwidth=0.08)
+
+beta0 = y.mean()
+f1_hat = np.zeros(n)
+f2_hat = np.zeros(n)
+
+history = []
+for iteration in range(25):
+    z1 = y - beta0 - f2_hat
+    f1_hat = S1 @ z1
+    f1_hat -= f1_hat.mean()
+
+    z2 = y - beta0 - f1_hat
+    f2_hat = S2 @ z2
+    f2_hat -= f2_hat.mean()
+
+    fitted = beta0 + f1_hat + f2_hat
+    mse = np.mean((y - fitted) ** 2)
+    history.append(mse)
+
+print("Final training MSE:", round(history[-1], 4))
+
+plt.figure(figsize=(7, 4))
+plt.plot(history, marker="o")
+plt.xlabel("backfitting iteration")
+plt.ylabel("training MSE")
+plt.show()
+
+order = np.argsort(x1)
+plt.figure(figsize=(7, 4))
+plt.scatter(x1, y - beta0 - f2_hat, s=14, alpha=0.35, label="partial residual for x1")
+plt.plot(x1[order], f1_hat[order], linewidth=2, label="estimated f1")
+plt.plot(x1[order], f1_true(x1[order]) - f1_true(x1).mean(), linestyle="--", label="true centered f1")
+plt.xlabel("x1")
+plt.ylabel("contribution")
+plt.legend()
+plt.show()
+```
+
+The algorithm repeatedly asks: after removing the current estimates of the other components, what remains to be explained by this feature?
+
+## 8.18 Logistic GAM-style classifier
+
+We can fit a logistic GAM-style model by using spline-expanded features with logistic regression.
+
+```{python}
+#| label: ch08-logistic-gam-style
+#| fig-cap: "A logistic GAM-style classifier with spline-transformed features."
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.preprocessing import SplineTransformer, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score, accuracy_score
+from sklearn.model_selection import train_test_split
+
+rng = np.random.default_rng(222)
+n = 700
+x1 = rng.uniform(0, 1, n)
+x2 = rng.uniform(0, 1, n)
+X = np.column_stack([x1, x2])
+
+eta = -0.7 + 2.4 * np.sin(2 * np.pi * x1) + 3.0 * (x2 - 0.5) ** 2
+p = 1 / (1 + np.exp(-eta))
+y = rng.binomial(1, p)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=1, stratify=y
+)
+
+spline_features = ColumnTransformer(
+    transformers=[
+        ("x1", SplineTransformer(n_knots=8, degree=3, include_bias=False), [0]),
+        ("x2", SplineTransformer(n_knots=8, degree=3, include_bias=False), [1]),
+    ]
+)
+
+logistic_gam = Pipeline(
+    steps=[
+        ("splines", spline_features),
+        ("scale", StandardScaler(with_mean=False)),
+        ("logistic", LogisticRegression(C=1.0, max_iter=2000)),
+    ]
+)
+
+linear_logistic = LogisticRegression(max_iter=2000)
+linear_logistic.fit(X_train, y_train)
+logistic_gam.fit(X_train, y_train)
+
+proba_linear = linear_logistic.predict_proba(X_test)[:, 1]
+proba_gam = logistic_gam.predict_proba(X_test)[:, 1]
+
+print("Linear logistic AUC:", round(roc_auc_score(y_test, proba_linear), 4))
+print("Spline logistic GAM-style AUC:", round(roc_auc_score(y_test, proba_gam), 4))
+print("Spline logistic accuracy:", round(accuracy_score(y_test, proba_gam > 0.5), 4))
+
+# Probability curve as x1 changes, holding x2 fixed at its average.
+grid = np.linspace(0, 1, 200)
+X_grid = np.column_stack([grid, np.repeat(X_train[:, 1].mean(), len(grid))])
+prob_grid = logistic_gam.predict_proba(X_grid)[:, 1]
+
+plt.figure(figsize=(7, 4))
+plt.plot(grid, prob_grid)
+plt.xlabel("x1")
+plt.ylabel("estimated P(Y=1 | x1, x2 fixed)")
+plt.show()
+```
+
+## 8.19 Poisson GAM-style model
+
+A Poisson GAM-style model can be fitted with spline-expanded features and `PoissonRegressor`.
+
+```{python}
+#| label: ch08-poisson-gam-style
+#| fig-cap: "A Poisson GAM-style model using spline bases and a log link."
+import numpy as np
+import matplotlib.pyplot as plt
+
+from sklearn.preprocessing import SplineTransformer, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import PoissonRegressor
+from sklearn.metrics import mean_poisson_deviance
+from sklearn.model_selection import train_test_split
+
+rng = np.random.default_rng(333)
+n = 800
+x1 = rng.uniform(0, 1, n)
+x2 = rng.uniform(0, 1, n)
+X = np.column_stack([x1, x2])
+
+log_mu = 0.2 + 0.9 * np.sin(2 * np.pi * x1) + 1.2 * (x2 - 0.4) ** 2
+mu = np.exp(log_mu)
+y = rng.poisson(mu)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=7
+)
+
+spline_features = ColumnTransformer(
+    transformers=[
+        ("x1", SplineTransformer(n_knots=8, degree=3, include_bias=False), [0]),
+        ("x2", SplineTransformer(n_knots=8, degree=3, include_bias=False), [1]),
+    ]
+)
+
+poisson_gam = Pipeline(
+    steps=[
+        ("splines", spline_features),
+        ("scale", StandardScaler(with_mean=False)),
+        ("poisson", PoissonRegressor(alpha=0.1, max_iter=1000)),
+    ]
+)
+
+poisson_linear = PoissonRegressor(alpha=0.1, max_iter=1000)
+poisson_linear.fit(X_train, y_train)
+poisson_gam.fit(X_train, y_train)
+
+pred_linear = poisson_linear.predict(X_test)
+pred_gam = poisson_gam.predict(X_test)
+
+print("Linear Poisson deviance:", round(mean_poisson_deviance(y_test, pred_linear), 4))
+print("Spline Poisson GAM-style deviance:", round(mean_poisson_deviance(y_test, pred_gam), 4))
+
+# Estimated mean count as x1 varies.
+grid = np.linspace(0, 1, 200)
+X_grid = np.column_stack([grid, np.repeat(X_train[:, 1].mean(), len(grid))])
+mu_grid = poisson_gam.predict(X_grid)
+
+plt.figure(figsize=(7, 4))
+plt.plot(grid, mu_grid)
+plt.xlabel("x1")
+plt.ylabel("estimated mean count")
+plt.show()
+```
+
+## 8.20 Interactions: when additivity is not enough
+
+A GAM assumes
+$$
+\eta(x)=\beta_0+\sum_{j=1}^p f_j(x_j).
+$$
+This means that the effect of $x_j$ does not depend on the value of $x_k$, except through the final addition. Sometimes this is too restrictive.
+
+For example, suppose
+$$
+\mu(x_1,x_2)=\sin(2\pi x_1x_2).
+$$
+There is no good purely additive representation
+$$
+f_1(x_1)+f_2(x_2)
+$$
+for this interaction pattern.
+
+A common extension is to include selected interaction smooths:
+$$
+g(\mu(x))
+=
+\beta_0+
+\sum_{j=1}^p f_j(x_j)
++
+\sum_{j<k}f_{jk}(x_j,x_k).
+$$
+Here $f_{jk}$ may be represented by tensor-product splines.
+
+But this must be done carefully. Interactions increase complexity quickly.
+
+::: {.warning}
+Add interactions only when they are scientifically plausible, clearly improve validation performance, or are required by diagnostics. Otherwise, the model may become hard to interpret and prone to overfitting.
+:::
+
+## 8.21 Interactive module: additive model failure under interaction
+
+The plot below compares an additive target with an interaction target. Move the slider to interpolate between them.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch08-interaction-weight">Interaction strength:</label>
+  <input id="ch08-interaction-weight" type="range" min="0" max="1" step="0.05" value="0.0">
+  <span id="ch08-interaction-weight-value">0.00</span>
+</div>
+<div id="ch08-interaction-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh08InteractionDemo({
+    plotId: "ch08-interaction-demo",
+    sliderId: "ch08-interaction-weight",
+    valueId: "ch08-interaction-weight-value"
+  });
+});
+</script>
+:::
+
+## 8.22 Model selection and smoothing parameter choice
+
+A GAM requires several modeling choices:
+
+1. Which variables enter as smooth functions?
+2. Which variables enter linearly?
+3. How many knots or basis functions are used?
+4. How strong is the penalty for each smooth term?
+5. Are interactions needed?
+6. Which response distribution and link function are appropriate?
+
+Common selection strategies include:
+
+- validation error or cross-validation;
+- AIC or BIC using effective degrees of freedom;
+- generalized cross-validation;
+- likelihood-ratio or approximate Wald tests for smooth terms;
+- visual diagnostics of residuals and partial effects.
+
+For a Gaussian GAM, one may choose $\lambda$ by minimizing validation MSE. For a Poisson GAM, one may choose $\lambda$ by minimizing Poisson deviance. For a logistic GAM, one may use log-loss, AUC, calibration, or classification accuracy.
+
+## 8.23 Diagnostics for GAMs
+
+After fitting a GAM, inspect:
+
+### Residuals
+
+For Gaussian GAMs, plot residuals against fitted values and each predictor. Patterns suggest remaining structure.
+
+For GLM-type GAMs, use deviance or Pearson residuals.
+
+### Component functions
+
+For each $\hat f_j$:
+
+- Is it approximately linear?
+- Is it smooth or unnecessarily wiggly?
+- Does it have a plausible scientific interpretation?
+- Are there regions with little data but large apparent effects?
+
+### Concurvity
+
+In linear regression, multicollinearity occurs when predictors are nearly linearly dependent. In GAMs, **concurvity** occurs when one smooth term can be approximated by other smooth terms. This makes component interpretation unstable.
+
+### Additivity checks
+
+If residuals show patterns involving pairs of predictors, the model may need interactions.
+
+## 8.24 GAMs and explainable AI
+
+GAMs are important in modern explainable AI because they give structured interpretability.
+
+A fitted model
+$$
+\hat\eta(x)=\hat\beta_0+\hat f_1(x_1)+\cdots+\hat f_p(x_p)
+$$
+allows an explanation of the prediction as a sum of feature-level contributions:
+$$
+\hat\eta(x)=\text{baseline}+\text{effect of }x_1+	ext{effect of }x_2+\cdots.
+$$
+
+This is similar in spirit to additive explanation methods, but the additive structure is part of the model itself, not a post-hoc approximation.
+
+Modern variants include:
+
+- shape-constrained GAMs, where effects must be monotone or convex;
+- explainable boosting machines, which learn additive main effects and selected interactions;
+- sparse additive models, which select only important smooth terms;
+- Bayesian additive models, which put priors on smooth functions.
+
+## 8.25 AI-assisted learning box
+
+::: {.ai-box}
+**Use AI to check understanding, not to bypass derivation.**
+
+Try the following prompts.
+
+1. *Explain why a GAM is more flexible than a GLM but more interpretable than a black-box neural network.*
+2. *Derive the backfitting update for $f_j$ from the Gaussian additive-model objective.*
+3. *Give an example of a function of two variables that is not well approximated by $f_1(x_1)+f_2(x_2)$.*
+4. *Explain the difference between a partial-effect plot and a causal-effect plot.*
+5. *Given a fitted logistic GAM component $f_1(x_1)$, explain what a one-unit increase in $f_1$ means on the odds scale.*
+
+Then verify the AI's response against the formulas in this chapter. In particular, check whether it confuses the response scale $\mu$ with the link scale $g(\mu)$.
+:::
+
+## 8.26 Common mistakes
+
+### Mistake 1: Interpreting smooth terms on the wrong scale
+
+In logistic GAMs,
+$$
+f_j(x_j)
+$$
+lives on the log-odds scale, not the probability scale.
+
+In Poisson GAMs,
+$$
+f_j(x_j)
+$$
+lives on the log-mean scale, not the count scale.
+
+### Mistake 2: Forgetting centering constraints
+
+The vertical location of a component function is not unique unless a centering convention is imposed.
+
+### Mistake 3: Treating additivity as automatic truth
+
+A GAM is flexible in each feature separately, but not automatically flexible in interactions.
+
+### Mistake 4: Using too many knots without regularization
+
+A rich spline basis without adequate penalty can overfit.
+
+### Mistake 5: Reading GAM effects causally
+
+A GAM describes conditional predictive structure under the model. It does not by itself prove causation.
+
+## 8.27 Summary
+
+A generalized additive model has the form
+$$
+g(\mu(x))=\beta_0+f_1(x_1)+\cdots+f_p(x_p).
+$$
+It extends a GLM by replacing linear terms with smooth functions. The central advantages are:
+
+- nonlinear feature effects;
+- interpretability through component plots;
+- response distributions beyond Gaussian regression;
+- regularization through smoothness penalties;
+- reduced dimensionality compared with fully multivariate smoothing.
+
+The central limitations are:
+
+- possible failure when strong interactions are present;
+- computational cost for smoothing parameter selection;
+- possible instability under concurvity;
+- careful interpretation needed for non-identity links.
+
+## Exercises
+
+### Exercise 1: Linear model as a GAM
+
+Show that a GLM is a special case of a GAM by choosing appropriate functions $f_j$.
+
+### Exercise 2: Identifiability
+
+For
+$$
+\eta(x)=\beta_0+f_1(x_1)+f_2(x_2),
+$$
+show explicitly why the decomposition is not unique without constraints. Then show how the constraints
+$$
+\sum_{i=1}^n f_j(x_{ij})=0,
+\qquad j=1,2,
+$$
+resolve the ambiguity.
+
+### Exercise 3: Backfitting update
+
+Starting from
+$$
+\sum_{i=1}^n
+\left(y_i-\beta_0-\sum_{j=1}^p f_j(x_{ij})\right)^2,
+$$
+derive the partial residual used to update $f_j$.
+
+### Exercise 4: Logistic GAM interpretation
+
+Suppose a fitted logistic GAM has
+$$
+f_1(0.8)-f_1(0.2)=1.5.
+$$
+Holding all other terms fixed, what is the multiplicative change in odds between $x_1=0.2$ and $x_1=0.8$?
+
+### Exercise 5: Poisson GAM interpretation
+
+Suppose a fitted Poisson GAM has
+$$
+f_2(10)-f_2(5)=-0.7.
+$$
+Holding all other terms fixed, what is the multiplicative change in expected count?
+
+### Exercise 6: Additivity failure
+
+Construct a simulated dataset where
+$$
+y=\sin(2\pi x_1x_2)+\varepsilon.
+$$
+Fit an additive spline model and a model with interaction features. Compare test errors.
+
+### Exercise 7: Smoothing parameter
+
+Using the Gaussian simulation from this chapter, fit spline-expanded ridge models with several values of $\alpha$. Plot validation MSE against $\alpha$.
+
+### Exercise 8: Component plots
+
+Fit a GAM-style model to a real dataset. Produce centered partial-effect plots for at least three variables. Explain which effects are approximately linear and which are nonlinear.
+
+## Mini project prompt
+
+Choose a dataset with at least one continuous predictor and one response variable that can be modeled as Gaussian, Bernoulli, or Poisson.
+
+Your report should include:
+
+1. a baseline GLM;
+2. a GAM-style model using spline-expanded features;
+3. cross-validation or train/test comparison;
+4. at least three partial-effect plots;
+5. discussion of the response/link scale;
+6. diagnostics for overfitting and interactions;
+7. one AI-assisted explanation of a component plot, followed by your verification and correction.
+
+Possible datasets:
+
+- housing price data;
+- insurance claim frequency data;
+- disease-risk classification data;
+- bike-sharing count data;
+- environmental exposure and health outcome data.
+
+## Further reading
+
+- Hastie, Tibshirani, and Friedman, *The Elements of Statistical Learning*, sections on additive models and GAMs.
+- Wood, *Generalized Additive Models: An Introduction with R*.
+- McCullagh and Nelder, *Generalized Linear Models*.
+- Murphy, *Probabilistic Machine Learning: An Introduction*, for GLM and Bayesian extensions.

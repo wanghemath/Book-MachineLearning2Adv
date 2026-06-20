@@ -1,0 +1,1161 @@
+---
+title: "Chapter 4. OLS Revisited: Assumptions, Likelihood, and Diagnostics"
+subtitle: "Projection, Gaussian Likelihood, Residual Analysis, and Model Repair"
+---
+
+::: {.hero-box}
+**Part II. Generalized Linear and Additive Models**  
+Ordinary least squares is the first model where geometry, optimization, probability, and diagnostics meet. In a first machine learning course, OLS is often introduced as a quick baseline. In an advanced statistical learning course, OLS is more than a baseline: it is the reference model for likelihood, inference, residual diagnostics, model misspecification, robust methods, weighted least squares, generalized least squares, GLMs, splines, and Bayesian regression.
+:::
+
+## Chapter learning objectives
+
+After studying this chapter, students should be able to:
+
+1. state the four classical OLS assumptions in mathematical form;
+2. distinguish the **mean model** $E(Y\mid X=x)$ from the **noise model** for $Y\mid X=x$;
+3. derive the OLS estimator from the normal equations and from Euclidean projection;
+4. show that, under Gaussian homoscedastic errors, minimizing RSS is the same as maximum likelihood estimation;
+5. derive the sampling distribution of $\hat\beta$ under the classical linear model;
+6. compute fitted values, residuals, leverage, standardized residuals, and Cook's distance;
+7. diagnose nonlinearity, dependence, non-normality, heteroscedasticity, influential points, and multicollinearity;
+8. choose an appropriate repair strategy: transformation, basis expansion, weighted least squares, generalized least squares, robust standard errors, GLMs, or regularization;
+9. use Python to simulate assumption violations and build diagnostic plots;
+10. use AI tools to critique regression assumptions without replacing mathematical checking.
+
+::: {.callout-note}
+This chapter follows the lecture-note emphasis that OLS has four core assumptions: linear conditional mean, independent errors, normal conditional responses/errors, and constant response variance. Under these assumptions, minimizing residual sum of squares is equivalent to maximum likelihood, and the normal equations give the OLS estimator when $X$ has full column rank.
+:::
+
+## 4.1 Why revisit OLS in an advanced ML course?
+
+OLS is not merely an old statistical method. It is the local model behind many modern methods.
+
+- A **linear regression** is OLS applied directly to raw features.
+- A **polynomial regression** is OLS applied to polynomial basis features.
+- A **regression spline** is OLS applied to spline basis functions.
+- A **local linear smoother** solves a weighted OLS problem at each query point.
+- A **ridge regression** modifies OLS by adding an $\ell_2$ penalty.
+- A **Bayesian linear regression** places a prior distribution on the coefficients.
+- A **Gaussian process regression** can be viewed as an infinite-dimensional Bayesian linear model.
+
+This is why OLS deserves a careful second look. In this chapter, the focus is not only how to fit a line, but also what assumptions make the line meaningful.
+
+Let the data be
+
+$$
+\mathcal D_n=\{(x_i,y_i)\}_{i=1}^n,
+$$
+
+where $x_i\in\mathbb R^p$ is a vector of predictors and $y_i\in\mathbb R$ is a quantitative response. We usually add an intercept column, so the design matrix is
+
+$$
+X=
+\begin{bmatrix}
+1 & x_{11} & \cdots & x_{1p}\\
+1 & x_{21} & \cdots & x_{2p}\\
+\vdots & \vdots & & \vdots\\
+1 & x_{n1} & \cdots & x_{np}
+\end{bmatrix}
+\in \mathbb R^{n\times d},
+$$
+
+where $d=p+1$ if an intercept is included. The response vector is
+
+$$
+y=(y_1,\ldots,y_n)^T\in\mathbb R^n.
+$$
+
+A linear predictor has the form
+
+$$
+\hat y_i=x_i^T\hat\beta,
+$$
+
+or, in matrix notation,
+
+$$
+\hat y=X\hat\beta.
+$$
+
+The ordinary least squares estimator solves
+
+$$
+\hat\beta
+=\arg\min_{\beta\in\mathbb R^d}\|y-X\beta\|_2^2.
+$$
+
+## 4.2 The classical linear model
+
+The classical linear model assumes
+
+$$
+y=X\beta+\varepsilon,
+$$
+
+where
+
+$$
+\varepsilon=(\varepsilon_1,\ldots,\varepsilon_n)^T.
+$$
+
+The strongest standard version is
+
+$$
+\varepsilon\mid X\sim N(0,\sigma^2 I_n).
+$$
+
+This compact line contains several assumptions:
+
+$$
+E(\varepsilon\mid X)=0,
+$$
+
+$$
+\operatorname{Cov}(\varepsilon\mid X)=\sigma^2 I_n,
+$$
+
+and, if we use the full Gaussian model,
+
+$$
+\varepsilon_1,\ldots,\varepsilon_n \mid X
+\quad \text{are independent normal random variables.}
+$$
+
+Equivalently,
+
+$$
+Y_i\mid X_i=x_i \sim N(x_i^T\beta,\sigma^2),
+$$
+
+independently for $i=1,\ldots,n$.
+
+::: {.theory-box}
+**Mean model versus noise model.**  
+The equation $E(Y\mid X=x)=x^T\beta$ is the **mean model**. The stronger statement $Y\mid X=x\sim N(x^T\beta,\sigma^2)$ is a **distributional noise model**. Prediction by least squares primarily needs the mean model. Classical $t$-tests, confidence intervals, and prediction intervals need more assumptions.
+:::
+
+### The four assumptions
+
+For teaching and diagnostics, it is useful to separate the assumptions into four statements.
+
+| Assumption | Mathematical statement | What it protects |
+|---|---|---|
+| Linearity/additivity | $E(Y_i\mid X_i=x_i)=x_i^T\beta$ | low bias for the conditional mean |
+| Independence | $\varepsilon_i$ and $\varepsilon_j$ independent for $i\ne j$ | valid standard errors and uncertainty estimates |
+| Normality | $\varepsilon_i\mid X\sim N(0,\sigma^2)$ | exact finite-sample inference |
+| Constant variance | $\operatorname{Var}(\varepsilon_i\mid X)=\sigma^2$ | correct ordinary least-squares standard errors and equal weighting |
+
+A fifth practical condition is also important:
+
+$$
+\operatorname{rank}(X)=d.
+$$
+
+This condition means that the columns of $X$ are linearly independent. If it fails, the coefficients are not uniquely identifiable without additional constraints or regularization.
+
+## 4.3 OLS as optimization
+
+Define the residual sum of squares
+
+$$
+\operatorname{RSS}(\beta)=\|y-X\beta\|_2^2
+=(y-X\beta)^T(y-X\beta).
+$$
+
+Expanding gives
+
+$$
+\operatorname{RSS}(\beta)
+=y^Ty-2\beta^T X^T y+\beta^T X^T X\beta.
+$$
+
+Taking the gradient with respect to $\beta$,
+
+$$
+\nabla_\beta \operatorname{RSS}(\beta)
+=-2X^Ty+2X^TX\beta.
+$$
+
+Setting the gradient equal to zero gives the normal equations
+
+$$
+X^T X\hat\beta=X^T y.
+$$
+
+If $X^TX$ is invertible, then
+
+$$
+\hat\beta=(X^TX)^{-1}X^Ty.
+$$
+
+The fitted vector is
+
+$$
+\hat y=X\hat\beta
+=X(X^TX)^{-1}X^T y.
+$$
+
+Define the hat matrix
+
+$$
+H=X(X^TX)^{-1}X^T.
+$$
+
+Then
+
+$$
+\hat y=Hy.
+$$
+
+The residual vector is
+
+$$
+e=y-\hat y=(I-H)y.
+$$
+
+::: {.theory-box}
+**Orthogonality of residuals.**  
+At the OLS solution,
+
+$$
+X^T(y-X\hat\beta)=0.
+$$
+
+Thus the residual vector is orthogonal to every column of the design matrix. This is the algebraic form of the geometric projection interpretation.
+:::
+
+## 4.4 OLS as Euclidean projection
+
+The column space of $X$ is
+
+$$
+\operatorname{Col}(X)=\{X\beta:\beta\in\mathbb R^d\}\subseteq \mathbb R^n.
+$$
+
+OLS finds the point in $\operatorname{Col}(X)$ closest to $y$ in Euclidean distance:
+
+$$
+\hat y=\operatorname{Proj}_{\operatorname{Col}(X)}(y).
+$$
+
+The hat matrix $H$ is the projection matrix onto $\operatorname{Col}(X)$ when $X$ has full column rank. It satisfies
+
+$$
+H^T=H,
+$$
+
+and
+
+$$
+H^2=H.
+$$
+
+Because $H$ is a projection matrix, its trace equals its rank:
+
+$$
+\operatorname{tr}(H)=\operatorname{rank}(H)=d.
+$$
+
+This is why Chapter 3 identified the degrees of freedom of OLS with the number of fitted coefficients.
+
+## 4.5 OLS as maximum likelihood
+
+Assume the Gaussian linear model
+
+$$
+y\mid X,\beta,\sigma^2\sim N(X\beta,\sigma^2 I_n).
+$$
+
+The likelihood is
+
+$$
+L(\beta,\sigma^2;y)
+=(2\pi\sigma^2)^{-n/2}
+\exp\left\{-\frac{1}{2\sigma^2}\|y-X\beta\|_2^2\right\}.
+$$
+
+The log-likelihood is
+
+$$
+\ell(\beta,\sigma^2)
+=-\frac n2\log(2\pi)
+-\frac n2\log(\sigma^2)
+-\frac{1}{2\sigma^2}\operatorname{RSS}(\beta).
+$$
+
+For fixed $\sigma^2$, maximizing $\ell(\beta,\sigma^2)$ with respect to $\beta$ is exactly the same as minimizing $\operatorname{RSS}(\beta)$. Therefore
+
+$$
+\hat\beta_{\mathrm{MLE}}=\hat\beta_{\mathrm{OLS}}.
+$$
+
+For fixed $\hat\beta$, the MLE of $\sigma^2$ is
+
+$$
+\hat\sigma^2_{\mathrm{MLE}}=\frac{1}{n}\operatorname{RSS}(\hat\beta).
+$$
+
+The unbiased estimator used in classical regression inference is
+
+$$
+s^2=\frac{1}{n-d}\operatorname{RSS}(\hat\beta).
+$$
+
+The difference between $n$ and $n-d$ is a degrees-of-freedom correction.
+
+::: {.callout-warning}
+The statement “OLS is MLE” is not always true. It is true under Gaussian homoscedastic independent errors. Without Gaussian errors, OLS may still be a good least-squares estimator of the conditional mean, but it is not necessarily the maximum likelihood estimator.
+:::
+
+## 4.6 Sampling distribution of the OLS estimator
+
+Under the classical linear model,
+
+$$
+\hat\beta=(X^TX)^{-1}X^T y.
+$$
+
+Substitute $y=X\beta+\varepsilon$:
+
+$$
+\hat\beta
+=(X^TX)^{-1}X^T(X\beta+\varepsilon)
+=\beta+(X^TX)^{-1}X^T\varepsilon.
+$$
+
+Therefore
+
+$$
+E(\hat\beta\mid X)=\beta,
+$$
+
+so OLS is conditionally unbiased when the linear mean model is correct.
+
+The conditional covariance matrix is
+
+$$
+\operatorname{Cov}(\hat\beta\mid X)
+=(X^TX)^{-1}X^T(\sigma^2 I_n)X(X^TX)^{-1}
+=\sigma^2(X^TX)^{-1}.
+$$
+
+If the errors are Gaussian, then
+
+$$
+\hat\beta\mid X\sim N\left(\beta,\sigma^2(X^TX)^{-1}\right).
+$$
+
+The standard error of $\hat\beta_j$ is estimated by
+
+$$
+\operatorname{se}(\hat\beta_j)
+=s\sqrt{[(X^TX)^{-1}]_{jj}}.
+$$
+
+A classical $t$-statistic for testing
+
+$$
+H_0:\beta_j=0
+$$
+
+is
+
+$$
+t_j=\frac{\hat\beta_j}{\operatorname{se}(\hat\beta_j)}.
+$$
+
+Under the Gaussian linear model,
+
+$$
+t_j\sim t_{n-d}
+$$
+
+under $H_0$.
+
+## 4.7 Confidence intervals and prediction intervals
+
+For a new feature vector $x_0\in\mathbb R^d$, the fitted conditional mean is
+
+$$
+\hat\mu_0=x_0^T\hat\beta.
+$$
+
+Its variance, conditional on $X$, is
+
+$$
+\operatorname{Var}(\hat\mu_0\mid X)
+=\sigma^2 x_0^T(X^TX)^{-1}x_0.
+$$
+
+A confidence interval for the mean response $E(Y\mid X=x_0)$ uses
+
+$$
+\operatorname{se}(\hat\mu_0)
+=s\sqrt{x_0^T(X^TX)^{-1}x_0}.
+$$
+
+A prediction interval for a new observation $Y_0$ must include both uncertainty in the mean and irreducible noise:
+
+$$
+\operatorname{se}_{\mathrm{pred}}(x_0)
+=s\sqrt{1+x_0^T(X^TX)^{-1}x_0}.
+$$
+
+Thus prediction intervals are wider than confidence intervals for the conditional mean.
+
+::: {.theory-box}
+**Two different uncertainties.**  
+A confidence interval for $E(Y\mid X=x_0)$ quantifies uncertainty about the mean function. A prediction interval for $Y_0$ quantifies uncertainty about a future realized observation. It must include noise in the data-generating process.
+:::
+
+## 4.8 Interactive module: assumption diagnostics simulator
+
+The following module generates synthetic data, fits OLS, and displays the fitted line and residual behavior. Change the data-generating scenario to see how each assumption violation leaves a different diagnostic pattern.
+
+::: {.interactive-card}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.75rem;margin-bottom:0.75rem;">
+  <label>Scenario<br>
+    <select id="ch04-scenario">
+      <option value="classical">Classical OLS assumptions</option>
+      <option value="nonlinear">Nonlinear mean</option>
+      <option value="hetero">Heteroscedastic noise</option>
+      <option value="heavy">Heavy-tailed errors</option>
+      <option value="dependent">Dependent errors</option>
+    </select>
+  </label>
+  <label>Sample size: <span id="ch04-n-value">90</span><br>
+    <input id="ch04-n" type="range" min="30" max="180" step="10" value="90">
+  </label>
+  <label>Noise scale: <span id="ch04-noise-value">0.60</span><br>
+    <input id="ch04-noise" type="range" min="0.20" max="1.20" step="0.05" value="0.60">
+  </label>
+</div>
+<div id="ch04-diagnostics-plot" class="plotly-demo"></div>
+<p id="ch04-diagnostics-summary"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh04DiagnosticsExplorer({
+    plotId: "ch04-diagnostics-plot",
+    scenarioId: "ch04-scenario",
+    nId: "ch04-n",
+    nValueId: "ch04-n-value",
+    noiseId: "ch04-noise",
+    noiseValueId: "ch04-noise-value",
+    summaryId: "ch04-diagnostics-summary"
+  });
+});
+</script>
+:::
+
+## 4.9 What residual plots are looking for
+
+The residuals are
+
+$$
+e_i=y_i-\hat y_i.
+$$
+
+A residual plot often places $\hat y_i$ on the horizontal axis and $e_i$ on the vertical axis.
+
+A good residual plot usually has:
+
+- no visible curve;
+- no funnel shape;
+- roughly symmetric vertical spread;
+- no isolated extreme points;
+- no clear trend in time or row order when order matters.
+
+A bad residual plot often has one of the following patterns.
+
+| Pattern | Likely issue | Possible repair |
+|---|---|---|
+| Curved residual cloud | nonlinear mean | add polynomial terms, splines, GAMs, transformations |
+| Fan shape | heteroscedasticity | transform response, weighted least squares, robust standard errors, GLM |
+| Long-tailed residuals | non-normal or outliers | robust regression, transformations, inspect data quality |
+| Residuals correlated in order | dependence | add missing structure, cluster/robust SE, GLS, time-series model if needed |
+| Isolated high residual | outlier in $y$ | inspect data, robust methods, sensitivity analysis |
+| Extreme $x$ value with large effect | high leverage/influence | leverage and Cook's distance, sensitivity analysis |
+
+::: {.callout-important}
+Diagnostics are not mechanical pass/fail tests. They are part of the modeling cycle: fit a model, inspect the mismatch, revise the model, and report the assumptions that remain.
+:::
+
+## 4.10 Linearity and additivity
+
+The linearity assumption is really an assumption about the conditional mean:
+
+$$
+E(Y\mid X=x)=x^T\beta.
+$$
+
+This does not require that the observed scatterplot be perfectly linear. It says the average response is a linear function of the predictors.
+
+If the true conditional mean is
+
+$$
+E(Y\mid X=x)=m(x),
+$$
+
+and we fit a linear model, then the fitted model estimates the best linear approximation to $m(x)$ under the empirical or population distribution of $X$. If $m(x)$ is strongly nonlinear, then OLS has approximation bias.
+
+A simple repair is to enlarge the feature vector:
+
+$$
+z(x)=\begin{bmatrix}1 & x & x^2 & x^3\end{bmatrix}^T.
+$$
+
+Then OLS fits
+
+$$
+E(Y\mid X=x)\approx \gamma_0+\gamma_1x+\gamma_2x^2+\gamma_3x^3.
+$$
+
+More generally, we can use a basis expansion
+
+$$
+f(x)=\sum_{m=1}^M \theta_m h_m(x).
+$$
+
+This leads directly to splines and generalized additive models.
+
+## 4.11 Independence
+
+The independence assumption says that the errors do not carry unexplained dependence:
+
+$$
+\varepsilon_i \perp\!\!\!\perp \varepsilon_j \quad \text{for } i\ne j.
+$$
+
+Independence is often violated when data are collected over time, space, classrooms, hospitals, users, or repeated measurements from the same unit. For example, if observations are ordered in time, a simple dependent error model is
+
+$$
+\varepsilon_t=\rho \varepsilon_{t-1}+w_t,
+$$
+
+where $|\rho|<1$ and $w_t$ is white noise. If $\rho>0$, positive residuals tend to be followed by positive residuals, and negative residuals tend to be followed by negative residuals.
+
+When independence fails, the fitted mean may still be useful, but ordinary standard errors can be wrong. Diagnostics include:
+
+- residuals versus row/time order;
+- residual autocorrelation plots;
+- Durbin-Watson-type summaries;
+- grouped residual plots.
+
+Possible repairs include:
+
+- adding missing covariates that explain the dependence;
+- using clustered standard errors;
+- using generalized least squares;
+- using mixed-effects models;
+- using a time-series model if the project is explicitly time-series oriented.
+
+This book leaves full time-series modeling to the sequence/time-series project, but students should recognize serial correlation as an OLS diagnostic issue.
+
+## 4.12 Normality
+
+The normality assumption says
+
+$$
+\varepsilon_i\mid X\sim N(0,\sigma^2).
+$$
+
+This assumption is mainly needed for exact small-sample inference. It is less important for prediction when the conditional mean model is correct and the sample size is large.
+
+A common misconception is that $X$ or $Y$ itself must be normally distributed. That is not the assumption. The classical model assumes that the **errors** are normally distributed conditional on $X$.
+
+Normality diagnostics include:
+
+- histogram of residuals;
+- normal Q-Q plot;
+- standardized residuals;
+- tests such as Shapiro-Wilk or Jarque-Bera, interpreted carefully.
+
+Heavy-tailed residuals may indicate outliers, missing nonlinear structure, mixture populations, or a response distribution that is not well modeled by Gaussian noise.
+
+## 4.13 Constant variance
+
+The homoscedasticity assumption says
+
+$$
+\operatorname{Var}(Y_i\mid X_i=x_i)=\sigma^2
+$$
+
+for all observations. Heteroscedasticity means the conditional variance changes with $x$ or with the conditional mean.
+
+For example,
+
+$$
+Y_i=x_i^T\beta+\sigma(x_i)Z_i,
+$$
+
+where $Z_i$ has mean zero and variance one. If $\sigma(x_i)$ increases with $x_i$, residual plots often show a fan shape.
+
+Consequences of heteroscedasticity:
+
+- OLS coefficients may remain unbiased if the conditional mean model is correct;
+- OLS is no longer the most efficient linear unbiased estimator;
+- ordinary standard errors can be wrong;
+- prediction intervals may be misleading.
+
+Possible repairs include:
+
+- transforming the response, such as using $\log(Y)$ when variability scales with the mean;
+- weighted least squares;
+- heteroscedasticity-robust standard errors;
+- GLMs when the mean-variance relationship is structural, such as Poisson regression for counts.
+
+## 4.14 Weighted least squares
+
+If
+
+$$
+\operatorname{Var}(\varepsilon_i\mid X)=\sigma^2/w_i,
+$$
+
+then observations with larger $w_i$ are more precise. Weighted least squares solves
+
+$$
+\hat\beta_{\mathrm{WLS}}
+=\arg\min_\beta \sum_{i=1}^n w_i(y_i-x_i^T\beta)^2.
+$$
+
+Let
+
+$$
+W=\operatorname{diag}(w_1,\ldots,w_n).
+$$
+
+Then
+
+$$
+\hat\beta_{\mathrm{WLS}}
+=(X^TWX)^{-1}X^TWy.
+$$
+
+If the weights correctly describe the inverse variance structure, WLS can be much more efficient than OLS.
+
+## 4.15 Generalized least squares
+
+If the covariance matrix of the errors is not diagonal, suppose
+
+$$
+\varepsilon\mid X\sim N(0,\Sigma).
+$$
+
+Then the generalized least squares estimator solves
+
+$$
+\hat\beta_{\mathrm{GLS}}
+=\arg\min_\beta (y-X\beta)^T\Sigma^{-1}(y-X\beta).
+$$
+
+If $\Sigma$ is known and invertible, the solution is
+
+$$
+\hat\beta_{\mathrm{GLS}}
+=(X^T\Sigma^{-1}X)^{-1}X^T\Sigma^{-1}y.
+$$
+
+WLS is the special case where $\Sigma$ is diagonal.
+
+## 4.16 Interactive module: likelihood and RSS
+
+The next module shows how the Gaussian likelihood is controlled by RSS. Move the slope and intercept sliders. The fitted line is not chosen by visual preference; it is the line that minimizes RSS and maximizes the Gaussian likelihood.
+
+::: {.interactive-card}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.75rem;margin-bottom:0.75rem;">
+  <label>Intercept $b_0$: <span id="ch04-b0-value">0.00</span><br>
+    <input id="ch04-b0" type="range" min="-2" max="2" step="0.05" value="0">
+  </label>
+  <label>Slope $b_1$: <span id="ch04-b1-value">1.00</span><br>
+    <input id="ch04-b1" type="range" min="-1" max="3" step="0.05" value="1">
+  </label>
+  <label>Noise $\sigma$: <span id="ch04-sigma-value">0.60</span><br>
+    <input id="ch04-sigma" type="range" min="0.25" max="1.50" step="0.05" value="0.60">
+  </label>
+</div>
+<div id="ch04-likelihood-plot" class="plotly-demo"></div>
+<p id="ch04-likelihood-summary"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh04LikelihoodExplorer({
+    plotId: "ch04-likelihood-plot",
+    b0Id: "ch04-b0",
+    b0ValueId: "ch04-b0-value",
+    b1Id: "ch04-b1",
+    b1ValueId: "ch04-b1-value",
+    sigmaId: "ch04-sigma",
+    sigmaValueId: "ch04-sigma-value",
+    summaryId: "ch04-likelihood-summary"
+  });
+});
+</script>
+:::
+
+## 4.17 Leverage and influence
+
+Some observations affect the fitted model much more than others.
+
+The leverage of observation $i$ is the $i$th diagonal entry of the hat matrix:
+
+$$
+h_{ii}=H_{ii}.
+$$
+
+Large $h_{ii}$ means that $x_i$ is far from the center of the predictor cloud. Since
+
+$$
+\hat y_i=\sum_{j=1}^n H_{ij}y_j,
+$$
+
+an observation with high leverage has high potential to affect its own fitted value.
+
+The residual variance at observation $i$ is
+
+$$
+\operatorname{Var}(e_i\mid X)=\sigma^2(1-h_{ii}).
+$$
+
+A standardized residual is
+
+$$
+r_i=\frac{e_i}{s\sqrt{1-h_{ii}}}.
+$$
+
+Cook's distance combines residual size and leverage:
+
+$$
+D_i=\frac{e_i^2}{d s^2}\frac{h_{ii}}{(1-h_{ii})^2}.
+$$
+
+A point with large residual but low leverage may be an outlier in the response. A point with high leverage but small residual may not damage the fit. A point with both high leverage and large residual is influential.
+
+## 4.18 Interactive module: leverage and influence
+
+This module compares a typical dataset with a high-leverage point. The bar chart shows Cook's distance. Notice that an extreme $x$ value is not automatically harmful; it becomes influential when its response value pulls the fitted line.
+
+::: {.interactive-card}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.75rem;margin-bottom:0.75rem;">
+  <label>Extra point type<br>
+    <select id="ch04-influence-type">
+      <option value="none">No extra point</option>
+      <option value="good">High leverage, follows trend</option>
+      <option value="bad">High leverage, off trend</option>
+      <option value="vertical">Vertical outlier, ordinary x</option>
+    </select>
+  </label>
+</div>
+<div id="ch04-influence-plot" class="plotly-demo"></div>
+<p id="ch04-influence-summary"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh04InfluenceExplorer({
+    plotId: "ch04-influence-plot",
+    typeId: "ch04-influence-type",
+    summaryId: "ch04-influence-summary"
+  });
+});
+</script>
+:::
+
+## 4.19 Multicollinearity
+
+Multicollinearity occurs when columns of $X$ are nearly linearly dependent. Then $X^TX$ is close to singular and the entries of $(X^TX)^{-1}$ can be large. Since
+
+$$
+\operatorname{Cov}(\hat\beta\mid X)=\sigma^2(X^TX)^{-1},
+$$
+
+multicollinearity can make coefficient estimates unstable even when prediction remains accurate.
+
+Symptoms include:
+
+- large standard errors;
+- coefficient signs changing unexpectedly when variables are added or removed;
+- high correlation among predictors;
+- large condition number of $X$ or $X^TX$;
+- high variance inflation factors.
+
+Repairs include:
+
+- collecting more data in informative regions;
+- removing redundant predictors;
+- combining variables;
+- PCA or dimension reduction;
+- ridge regression.
+
+## 4.20 Robust standard errors
+
+If the conditional mean model is correct but the variance is not constant, OLS coefficients may still estimate the mean parameters. However, the usual covariance estimate
+
+$$
+s^2(X^TX)^{-1}
+$$
+
+can be wrong.
+
+A heteroscedasticity-robust covariance estimator has the sandwich form
+
+$$
+\widehat{\operatorname{Cov}}_{\mathrm{robust}}(\hat\beta)
+=(X^TX)^{-1}X^T\widehat\Omega X(X^TX)^{-1},
+$$
+
+where $\widehat\Omega$ is often a diagonal matrix built from squared residuals. The simplest version uses
+
+$$
+\widehat\Omega=\operatorname{diag}(e_1^2,\ldots,e_n^2).
+$$
+
+The name “sandwich” comes from the matrix product: bread, meat, bread.
+
+::: {.callout-note}
+Robust standard errors do not fix a wrong mean model. If the residual plot has a strong curve, first consider changing the mean structure. Robust standard errors are mainly for uncertainty estimates when the mean model is plausible but the variance model is wrong.
+:::
+
+## 4.21 When OLS is the wrong model class
+
+OLS is designed for continuous responses with additive errors around a linear conditional mean. It is often inappropriate for:
+
+- binary outcomes, such as pass/fail or disease/no disease;
+- count outcomes, such as number of claims or number of visits;
+- positive skewed outcomes, such as waiting times or costs;
+- categorical outcomes with more than two classes;
+- bounded outcomes, such as proportions;
+- strong nonlinear effects not captured by the chosen feature representation;
+- dependent observations not addressed by the model.
+
+This motivates the next chapters:
+
+- Chapter 5 develops exponential families and GLMs.
+- Chapter 6 studies Poisson regression for count data.
+- Chapter 7 develops splines and regularization.
+- Chapter 8 studies generalized additive models.
+- Chapter 9 studies kernel smoothing and local polynomial regression.
+
+## 4.22 Python example: OLS from scratch
+
+The following code implements OLS by the normal equations and by `numpy.linalg.lstsq`.
+
+```{python}
+#| label: py-ch04-ols-from-scratch
+import numpy as np
+import pandas as pd
+
+rng = np.random.default_rng(7339)
+
+n = 80
+x = rng.uniform(-2, 2, size=n)
+X = np.column_stack([np.ones(n), x])
+beta_true = np.array([1.0, 2.0])
+y = X @ beta_true + rng.normal(0, 0.8, size=n)
+
+# Normal-equation solution
+beta_hat = np.linalg.inv(X.T @ X) @ X.T @ y
+
+# More numerically stable least-squares solution
+beta_lstsq, residuals, rank, singular_values = np.linalg.lstsq(X, y, rcond=None)
+
+pd.DataFrame({
+    "method": ["normal equations", "np.linalg.lstsq"],
+    "intercept": [beta_hat[0], beta_lstsq[0]],
+    "slope": [beta_hat[1], beta_lstsq[1]]
+})
+```
+
+Compute fitted values, residuals, RSS, and the hat matrix.
+
+```{python}
+#| label: py-ch04-hat-residuals
+H = X @ np.linalg.inv(X.T @ X) @ X.T
+fitted = H @ y
+resid = y - fitted
+rss = float(resid @ resid)
+d = X.shape[1]
+s2 = rss / (n - d)
+
+summary = {
+    "rank_X": np.linalg.matrix_rank(X),
+    "trace_H": np.trace(H),
+    "RSS": rss,
+    "s2_unbiased": s2,
+    "orthogonality_norm ||X^T e||": np.linalg.norm(X.T @ resid)
+}
+summary
+```
+
+## 4.23 Python example: OLS as MLE
+
+The Gaussian negative log-likelihood is
+
+$$
+-\ell(\beta,\sigma^2)
+=\frac n2\log(2\pi)+\frac n2\log(\sigma^2)+\frac{1}{2\sigma^2}\operatorname{RSS}(\beta).
+$$
+
+For fixed $\sigma$, minimizing negative log-likelihood over $\beta$ is equivalent to minimizing RSS.
+
+```{python}
+#| label: py-ch04-nll-grid
+import matplotlib.pyplot as plt
+
+b0_grid = np.linspace(beta_hat[0] - 1.2, beta_hat[0] + 1.2, 80)
+b1_grid = np.linspace(beta_hat[1] - 1.2, beta_hat[1] + 1.2, 80)
+B0, B1 = np.meshgrid(b0_grid, b1_grid)
+RSS = np.empty_like(B0)
+
+for i in range(B0.shape[0]):
+    for j in range(B0.shape[1]):
+        beta = np.array([B0[i, j], B1[i, j]])
+        r = y - X @ beta
+        RSS[i, j] = r @ r
+
+plt.figure(figsize=(6, 5))
+cs = plt.contour(B0, B1, RSS, levels=20)
+plt.clabel(cs, inline=True, fontsize=8)
+plt.scatter([beta_hat[0]], [beta_hat[1]], marker="x", s=80)
+plt.xlabel("intercept")
+plt.ylabel("slope")
+plt.title("RSS contours; minimum equals Gaussian MLE for beta")
+plt.show()
+```
+
+## 4.24 Python example: diagnostic plots
+
+Now we simulate four common situations and compare residual plots.
+
+```{python}
+#| label: py-ch04-diagnostic-simulation
+#| fig-width: 7
+#| fig-height: 5
+
+def fit_simple_ols(x, y):
+    X = np.column_stack([np.ones_like(x), x])
+    beta = np.linalg.lstsq(X, y, rcond=None)[0]
+    fitted = X @ beta
+    resid = y - fitted
+    return beta, fitted, resid
+
+def simulate_case(case, n=120, seed=0):
+    rng = np.random.default_rng(seed)
+    x = np.sort(rng.uniform(0, 1, size=n))
+    if case == "classical":
+        y = 1 + 2*x + rng.normal(0, 0.25, size=n)
+    elif case == "nonlinear":
+        y = 1 + 2*x + 1.4*np.sin(2*np.pi*x) + rng.normal(0, 0.25, size=n)
+    elif case == "heteroscedastic":
+        y = 1 + 2*x + rng.normal(0, 0.10 + 0.70*x, size=n)
+    elif case == "heavy_tail":
+        y = 1 + 2*x + 0.20*rng.standard_t(df=2, size=n)
+    else:
+        raise ValueError(case)
+    return x, y
+
+cases = ["classical", "nonlinear", "heteroscedastic", "heavy_tail"]
+fig, axes = plt.subplots(2, 2, figsize=(9, 7))
+axes = axes.ravel()
+
+for ax, case in zip(axes, cases):
+    x, y_case = simulate_case(case, seed=42)
+    beta, fitted_case, resid_case = fit_simple_ols(x, y_case)
+    ax.scatter(fitted_case, resid_case, alpha=0.75)
+    ax.axhline(0, linewidth=1)
+    ax.set_title(case)
+    ax.set_xlabel("fitted value")
+    ax.set_ylabel("residual")
+
+fig.tight_layout()
+plt.show()
+```
+
+## 4.25 Python example: Q-Q plot for residual normality
+
+```{python}
+#| label: py-ch04-qq-plot
+#| fig-width: 6
+#| fig-height: 5
+from scipy import stats
+
+x_ht, y_ht = simulate_case("heavy_tail", seed=10)
+_, fitted_ht, resid_ht = fit_simple_ols(x_ht, y_ht)
+
+stats.probplot(resid_ht, dist="norm", plot=plt)
+plt.title("Normal Q-Q plot for heavy-tailed residuals")
+plt.show()
+```
+
+## 4.26 Python example: robust standard errors
+
+The next example compares ordinary and heteroscedasticity-robust standard errors using `statsmodels`.
+
+```{python}
+#| label: py-ch04-robust-se
+import statsmodels.api as sm
+
+x_h, y_h = simulate_case("heteroscedastic", n=200, seed=11)
+X_h = sm.add_constant(x_h)
+model = sm.OLS(y_h, X_h).fit()
+robust_model = model.get_robustcov_results(cov_type="HC3")
+
+pd.DataFrame({
+    "coefficient": ["intercept", "slope"],
+    "estimate": model.params,
+    "ordinary_SE": model.bse,
+    "HC3_robust_SE": robust_model.bse,
+    "ordinary_t": model.tvalues,
+    "HC3_t": robust_model.tvalues
+})
+```
+
+## 4.27 Python example: leverage and Cook's distance
+
+```{python}
+#| label: py-ch04-influence
+#| fig-width: 8
+#| fig-height: 4
+
+x0 = rng.uniform(0, 1, size=60)
+y0 = 1 + 2*x0 + rng.normal(0, 0.25, size=60)
+
+# Add a high-leverage influential point
+x_inf = np.append(x0, 2.2)
+y_inf = np.append(y0, 0.5)
+
+X_inf = sm.add_constant(x_inf)
+fit_inf = sm.OLS(y_inf, X_inf).fit()
+influence = fit_inf.get_influence()
+leverage = influence.hat_matrix_diag
+cooks = influence.cooks_distance[0]
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+
+axes[0].scatter(x_inf, y_inf)
+xx = np.linspace(x_inf.min(), x_inf.max(), 100)
+axes[0].plot(xx, fit_inf.params[0] + fit_inf.params[1]*xx)
+axes[0].set_title("Fit with influential point")
+axes[0].set_xlabel("x")
+axes[0].set_ylabel("y")
+
+axes[1].bar(np.arange(len(cooks)), cooks)
+axes[1].set_title("Cook's distance")
+axes[1].set_xlabel("observation index")
+axes[1].set_ylabel("Cook's D")
+
+fig.tight_layout()
+plt.show()
+```
+
+## 4.28 Python example: multicollinearity and instability
+
+```{python}
+#| label: py-ch04-multicollinearity
+
+rng = np.random.default_rng(2026)
+n = 120
+x1 = rng.normal(size=n)
+x2 = x1 + rng.normal(scale=0.05, size=n)  # nearly duplicate predictor
+X_col = np.column_stack([np.ones(n), x1, x2])
+y_col = 1 + 2*x1 + 0.0*x2 + rng.normal(scale=1.0, size=n)
+
+beta_col = np.linalg.lstsq(X_col, y_col, rcond=None)[0]
+condition_number = np.linalg.cond(X_col)
+
+pd.DataFrame({
+    "quantity": ["intercept", "beta_x1", "beta_x2", "condition_number"],
+    "value": [beta_col[0], beta_col[1], beta_col[2], condition_number]
+})
+```
+
+The condition number is large because $x_1$ and $x_2$ contain nearly the same information. The fitted predictions may still be accurate, but the individual coefficients can be unstable.
+
+## 4.29 AI-assisted learning: diagnostic critique
+
+::: {.ai-box}
+**Prompt 1: Check the four assumptions.**  
+I fit an OLS model with response `{response}` and predictors `{predictors}`. Here are summaries of residuals versus fitted values, a Q-Q plot, residuals versus order, and leverage/Cook's distance. Diagnose possible violations of linearity, independence, normality, and constant variance. For each issue, give one mathematical reason and one possible model repair. Do not say the assumptions are satisfied unless the plots support it.
+:::
+
+::: {.ai-box}
+**Prompt 2: Separate prediction from inference.**  
+Explain whether OLS can still give useful predictions if the residuals are non-normal. Then explain which parts of classical inference may fail. Use the distinction between estimating $E(Y\mid X=x)$ and modeling the full conditional distribution $Y\mid X=x$.
+:::
+
+::: {.ai-box}
+**Prompt 3: Repair a wrong OLS model.**  
+Given this residual pattern `{describe pattern}`, propose three repairs: one feature-engineering repair, one statistical-model repair, and one robust-inference repair. Explain what assumption each repair addresses and what new assumption it introduces.
+:::
+
+### AI verification checklist
+
+When using AI to study this chapter, check that it does not make these common errors:
+
+- claiming that $Y$ must be marginally normally distributed;
+- confusing residuals $e_i$ with true errors $\varepsilon_i$;
+- saying robust standard errors fix nonlinear bias;
+- treating high leverage and high residual as the same thing;
+- using the MLE variance $\operatorname{RSS}/n$ when the unbiased estimator $\operatorname{RSS}/(n-d)$ is required;
+- forgetting that multicollinearity affects coefficient stability more than fitted values.
+
+## 4.30 Exercises
+
+### Conceptual exercises
+
+1. Explain why OLS is a projection method even when the linear model is not true.
+2. State the four classical OLS assumptions in both words and formulas.
+3. Explain why normality is more important for exact inference than for point prediction.
+4. Give an example where OLS coefficients are unbiased but ordinary standard errors are wrong.
+5. Explain the difference between an outlier, a high-leverage point, and an influential point.
+6. Explain why multicollinearity can make coefficient interpretation unstable.
+
+### Mathematical exercises
+
+1. Derive the normal equations by differentiating $\|y-X\beta\|_2^2$.
+2. Prove that $H=X(X^TX)^{-1}X^T$ is symmetric and idempotent.
+3. Prove that $X^T e=0$ for the OLS residual vector.
+4. Under $y=X\beta+\varepsilon$ with $E(\varepsilon\mid X)=0$, prove that $E(\hat\beta\mid X)=\beta$.
+5. Under $\operatorname{Cov}(\varepsilon\mid X)=\sigma^2 I_n$, derive $\operatorname{Cov}(\hat\beta\mid X)=\sigma^2(X^TX)^{-1}$.
+6. Starting from the Gaussian likelihood, show that the MLE of $\beta$ equals the OLS estimator.
+7. Derive the weighted least-squares estimator.
+8. Suppose $\operatorname{Cov}(\varepsilon\mid X)=\Sigma$. Derive the GLS estimator.
+
+### Computational exercises
+
+1. Simulate a linear model with Gaussian errors and verify that empirical coverage of 95% confidence intervals is close to 95%.
+2. Simulate heteroscedastic errors and compare ordinary and robust standard errors.
+3. Simulate a nonlinear mean and compare linear regression, polynomial regression, and a spline model.
+4. Add one high-leverage point and study how the fitted coefficients change.
+5. Create two nearly collinear predictors and study coefficient instability as the correlation approaches one.
+6. Build a diagnostic report function that takes a fitted `statsmodels` OLS object and returns residual plots, Q-Q plot, leverage plot, and Cook's distance plot.
+
+## 4.31 Mini project prompt
+
+Choose a real dataset with a quantitative response and at least three predictors. Fit an OLS model and produce a diagnostic report.
+
+Your report should include:
+
+1. the modeling question and response variable;
+2. the fitted OLS model and baseline comparison;
+3. residuals versus fitted values;
+4. Q-Q plot;
+5. residuals versus important predictors;
+6. leverage and Cook's distance;
+7. a discussion of the four OLS assumptions;
+8. one repaired model, such as transformed response, polynomial/spline terms, robust standard errors, WLS, or a GLM;
+9. a clear conclusion about prediction, inference, and limitations.
+
+## 4.32 Chapter summary
+
+OLS is the reference point for much of statistical learning. The estimator is obtained by minimizing RSS, solving the normal equations, projecting $y$ onto the column space of $X$, and maximizing the Gaussian likelihood under homoscedastic normal errors. The classical assumptions are not decorations; they determine which conclusions are trustworthy. Residual diagnostics are the practical bridge between mathematical assumptions and data analysis. When the assumptions fail, the solution is not always to abandon OLS. Sometimes we transform variables, expand the feature space, use robust standard errors, change the variance model, or move to GLMs, splines, GAMs, or probabilistic models.
+
+## 4.33 Companion lab
+
+The companion lab is here: [lab-04-ols-assumptions-diagnostics.ipynb](../labs/lab-04-ols-assumptions-diagnostics.ipynb).
+
+::: {.lab-box}
+**Lab theme.** Students simulate valid and invalid OLS settings, implement OLS from scratch, construct residual diagnostics, compare ordinary and robust standard errors, and write a short model-repair memo.
+:::
+
+## 4.34 Further reading
+
+For broader background on linear models and statistical learning, see @hastie2009elements, @bishop2006pattern, @murphy2012probabilistic, and @murphy2022probabilistic. For this course, the main purpose of OLS is to establish the diagnostic and likelihood template used by GLMs, splines, kernel smoothers, Bayesian regression, and Gaussian processes.

@@ -1,0 +1,743 @@
+---
+title: "Chapter 24. Capstone: Advanced ML Project Studio"
+---
+
+::: {.hero-box}
+**Part:** Project Studio  
+**Chapter goal:** The final chapter turns the methods of the course into a reproducible, theory-informed, AI-assisted advanced machine learning project. A successful project is not merely a model with a high score. It is a clearly posed question, a justified statistical target, a careful baseline, an advanced method, diagnostics, uncertainty, ablations, and a scientific explanation of what was learned.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Convert an open-ended machine learning idea into a precise statistical or computational question.
+2. Define the data, target, loss function, evaluation metric, and model class for a project.
+3. Build meaningful baselines before applying advanced methods.
+4. Design fair train/validation/test or cross-validation protocols without leakage.
+5. Use ablation studies to identify which components of a method matter.
+6. Quantify uncertainty in reported performance using resampling, repeated splits, or approximate intervals.
+7. Write a reproducible project using scripts, notebooks, versioned data, seeds, and environment files.
+8. Read a research paper by separating assumptions, model, algorithm, theorem, experiment, and limitation.
+9. Use AI tools productively for coding, explanation, debugging, and critique while verifying all mathematical and computational claims.
+10. Prepare a final written report and presentation suitable for an advanced machine learning theory course.
+
+::: {.note}
+The purpose of the studio is to connect all previous chapters. A good project may focus on Bayesian inference, MCMC, RKHS, kernel methods, Gaussian processes, latent variables, TDA, graphical models, reinforcement learning foundations, causal inference, or an advanced extension not covered in detail. The key requirement is not the topic alone; it is the rigor of the workflow.
+:::
+
+## 24.1 The project as a learning problem
+
+A capstone project begins with a question, but the question must be translated into a mathematical object. In supervised learning, the basic data structure is
+$$
+\mathcal D_n=\{(x_i,y_i)\}_{i=1}^n,
+$$
+where $x_i\in\mathcal X$ are features and $y_i\in\mathcal Y$ are responses. A model class is a set of candidate functions
+$$
+\mathcal F=\{f_\theta:\mathcal X\to\mathcal A \mid \theta\in\Theta\},
+$$
+where $\mathcal A$ is the action or prediction space. A loss function
+$$
+\ell:\mathcal A\times\mathcal Y\to [0,\infty)
+$$
+measures the cost of a prediction.
+
+The population risk is
+$$
+R(f)=\mathbb E_{(X,Y)\sim P}\big[\ell(f(X),Y)\big],
+$$
+and the empirical risk is
+$$
+\hat R_n(f)=\frac1n\sum_{i=1}^n \ell(f(x_i),y_i).
+$$
+Most machine learning algorithms can be described as approximate solutions to
+$$
+\hat f
+\in
+\arg\min_{f\in\mathcal F}\left\{\hat R_n(f)+\lambda\Omega(f)\right\},
+$$
+where $\Omega(f)$ is a complexity penalty and $\lambda\ge 0$ controls regularization.
+
+::: {.definition-box}
+**Project translation.** A project should clearly specify:
+
+- the scientific, engineering, or mathematical question;
+- the statistical target, such as $\mathbb E[Y\mid X=x]$, $P(Y=1\mid X=x)$, a treatment effect, a posterior mean, a latent representation, or a topological feature;
+- the data-generating assumptions, even if approximate;
+- the model class $\mathcal F$;
+- the loss or likelihood;
+- the evaluation metric;
+- the baseline and advanced method;
+- the diagnostic and uncertainty plan.
+:::
+
+For example, the vague question “Can Gaussian processes help?” is not yet a project. A project-level question is:
+
+> For a noisy nonlinear regression problem with small $n$, does Gaussian-process regression improve test negative log predictive density and calibrated uncertainty compared with ridge regression and kernel ridge regression?
+
+This question states the data regime, competing methods, and evaluation criteria.
+
+## 24.2 The project pipeline
+
+A reproducible advanced ML project follows a pipeline:
+
+1. **Question.** What phenomenon or computation do we want to understand?
+2. **Target.** What mathematical quantity should be estimated or optimized?
+3. **Data.** What are the units, features, labels, missing values, and sampling mechanism?
+4. **Baseline.** What simple model must the advanced method beat?
+5. **Advanced method.** Which theory from the course motivates the method?
+6. **Evaluation.** Which metrics measure success?
+7. **Diagnostics.** What could go wrong, and how will we detect it?
+8. **Uncertainty.** How stable are the conclusions?
+9. **Communication.** What should the reader remember?
+
+::: {.interactive-card}
+<div id="ch24-pipeline" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh24ProjectPipeline("ch24-pipeline");
+});
+</script>
+:::
+
+The pipeline is intentionally circular: diagnostics often send us back to data cleaning, target definition, or baseline selection. A project that reports only the final best model hides the scientific process.
+
+## 24.3 Baselines are mathematical controls
+
+A baseline is not a formality. It is a control experiment. Let $f_0$ be a simple baseline and $f_1$ be the advanced model. On a test distribution, the improvement is
+$$
+\Delta = R(f_0)-R(f_1).
+$$
+On a test set $\mathcal T$, the empirical improvement is
+$$
+\hat\Delta
+=
+\frac1{|\mathcal T|}\sum_{(x_i,y_i)\in\mathcal T}
+\left[\ell(f_0(x_i),y_i)-\ell(f_1(x_i),y_i)\right].
+$$
+This paired form is important because both models are evaluated on the same test cases. Define
+$$
+d_i=\ell(f_0(x_i),y_i)-\ell(f_1(x_i),y_i).
+$$
+Then
+$$
+\hat\Delta = \bar d,
+\qquad
+\widehat{\operatorname{SE}}(\hat\Delta)=\frac{s_d}{\sqrt m},
+$$
+where $m=|\mathcal T|$ and $s_d$ is the sample standard deviation of the paired differences.
+
+::: {.definition-box}
+**Baseline principle.** An advanced method is convincing only when it improves upon a simple, well-tuned, and appropriate baseline under the same data split and metric.
+:::
+
+Common baselines include:
+
+- constant predictor or majority-class classifier;
+- linear or logistic regression;
+- ridge or lasso;
+- PCA plus linear model;
+- kNN or kernel smoother;
+- simple Bayesian conjugate model;
+- simple causal difference-in-means estimator;
+- random policy in an MDP;
+- a published method from the paper being studied.
+
+## 24.4 Ablation studies
+
+An ablation removes one component of the advanced method while keeping the rest of the experiment fixed. Suppose the full method is
+$$
+f_{\mathrm{full}} = A_k\circ A_{k-1}\circ \cdots \circ A_1,
+$$
+where the $A_j$ are preprocessing, representation, optimization, regularization, sampling, or postprocessing components.
+
+The ablated method removing component $A_j$ is
+$$
+f_{-j}=A_k\circ\cdots\circ A_{j+1}\circ A_{j-1}\circ\cdots\circ A_1.
+$$
+The ablation effect is
+$$
+\Delta_j=R(f_{-j})-R(f_{\mathrm{full}}).
+$$
+Large positive $\Delta_j$ means that component $j$ is useful. Near-zero $\Delta_j$ means the component may be unnecessary. Negative $\Delta_j$ means the component hurts performance.
+
+::: {.interactive-card}
+<div id="ch24-ablation" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh24Ablation("ch24-ablation");
+});
+</script>
+:::
+
+Ablations are especially important when the project uses modern AI tools or complicated pipelines. Without ablations, it is difficult to know whether the improvement comes from the theory, feature engineering, hyperparameter tuning, data leakage, or chance.
+
+## 24.5 Generalization protocol
+
+A clean evaluation protocol separates model development from final assessment. The most common split is
+$$
+\mathcal D = \mathcal D_{\mathrm{train}}\cup \mathcal D_{\mathrm{val}}\cup \mathcal D_{\mathrm{test}},
+$$
+where the subsets are disjoint.
+
+- Training data fit model parameters.
+- Validation data select hyperparameters and modeling choices.
+- Test data are used once at the end.
+
+When data are limited, $K$-fold cross-validation estimates generalization error:
+$$
+\widehat R_{\mathrm{CV}}(\lambda)
+=
+\frac1K\sum_{k=1}^K
+\frac1{|V_k|}\sum_{i\in V_k}
+\ell\left(\hat f^{(-k)}_\lambda(x_i),y_i\right),
+$$
+where $V_k$ is the $k$th validation fold and $\hat f^{(-k)}_\lambda$ is trained without fold $k$.
+
+For model comparison, use the same folds for all methods. If hyperparameters are tuned, nested cross-validation is safer:
+$$
+\text{outer fold estimates performance},
+\qquad
+\text{inner folds select hyperparameters}.
+$$
+
+::: {.warning}
+**Data leakage** occurs when information from validation or test data influences training. Leakage can enter through scaling, imputation, feature selection, PCA, graph construction, kernel bandwidth choice, text preprocessing, time-dependent sorting, duplicate records, or repeated individuals. All preprocessing that learns from data must be fit only on the training portion inside each split.
+:::
+
+## 24.6 Uncertainty in project conclusions
+
+A final project should not report only one number. If the test error is
+$$
+\hat R=\frac1m\sum_{i=1}^m L_i,
+$$
+where $L_i=\ell(\hat f(x_i),y_i)$, then an approximate standard error is
+$$
+\widehat{\operatorname{SE}}(\hat R)=\frac{s_L}{\sqrt m}.
+$$
+An approximate $95\%$ interval is
+$$
+\hat R\pm 1.96\widehat{\operatorname{SE}}(\hat R).
+$$
+
+For paired model comparison, use the paired differences $d_i$ as above:
+$$
+\hat\Delta\pm 1.96\frac{s_d}{\sqrt m}.
+$$
+For non-smooth metrics such as AUC, F1 score, or topological summaries, a bootstrap interval is often easier:
+
+1. sample test indices with replacement;
+2. recompute the metric;
+3. repeat $B$ times;
+4. report the empirical quantiles of the bootstrap distribution.
+
+::: {.interactive-card}
+<div id="ch24-uncertainty" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh24Uncertainty("ch24-uncertainty");
+});
+</script>
+:::
+
+Uncertainty is not only a numerical interval. It includes sensitivity to preprocessing, hyperparameters, random seeds, sample splits, missing data assumptions, and modeling choices.
+
+## 24.7 Reproducibility as part of the mathematics
+
+A result is reproducible when another person can rerun the analysis and obtain the same main conclusions. For this course, reproducibility means:
+
+- a clear folder structure;
+- a `README.md` explaining how to run the project;
+- a `requirements.txt` or `environment.yml` file;
+- fixed random seeds when appropriate;
+- one script or notebook that creates each figure and table;
+- a clear data provenance statement;
+- saved train/validation/test split indices;
+- versioned hyperparameters;
+- no manual edits to final results.
+
+A useful project folder is:
+
+```text
+project-title/
+  README.md
+  environment.yml
+  data/
+    raw/
+    processed/
+  notebooks/
+    01-exploration.ipynb
+    02-modeling.ipynb
+  src/
+    data.py
+    models.py
+    evaluation.py
+  reports/
+    figures/
+    tables/
+    final-report.qmd
+  results/
+    metrics.csv
+    config.json
+```
+
+The mathematical reason for this structure is that a learning result is a function of many choices:
+$$
+\text{Result}
+=
+\Phi(\text{data},\text{split},\text{preprocessing},\text{model},\text{hyperparameters},\text{seed},\text{metric}).
+$$
+Reproducibility requires recording the arguments of $\Phi$.
+
+## 24.8 Paper reading framework
+
+A paper-reading project should answer six questions.
+
+::: {.theory-box}
+**Six-layer paper reading.** For a paper $P$, identify:
+
+1. **Problem:** What is the mathematical or empirical task?
+2. **Model:** What objects are being modeled?
+3. **Objective:** What loss, likelihood, posterior, or risk is optimized?
+4. **Algorithm:** How is the objective approximated or solved?
+5. **Theory:** What assumptions, theorem, bound, or guarantee is given?
+6. **Evidence:** What experiments support the claims?
+:::
+
+When reading an advanced ML paper, separate notation from substance. Many papers introduce new notation for familiar objects: empirical risk, regularization, posterior inference, kernel matrices, latent variables, graphs, or optimization. A good report should translate the paper into the language of this course.
+
+A minimal paper summary includes:
+
+$$
+\text{assumptions}
+\quad\Longrightarrow\quad
+\text{method}
+\quad\Longrightarrow\quad
+\text{claim}
+\quad\Longrightarrow\quad
+\text{evidence}.
+$$
+
+## 24.9 AI-assisted project workflow
+
+AI tools are useful in this studio, but they should be treated as assistants rather than authorities. Good uses include:
+
+- explaining notation from a paper;
+- generating a first implementation draft;
+- writing unit tests;
+- creating visualization ideas;
+- proposing ablations;
+- checking whether a conclusion follows from evidence;
+- improving the clarity of a report.
+
+Risky uses include:
+
+- accepting a derivation without verification;
+- using generated code without understanding preprocessing;
+- asking for citations without checking sources;
+- reporting a result that has not been rerun;
+- allowing the assistant to choose the evaluation protocol without domain justification.
+
+::: {.ai-box}
+**AI verification protocol.** For every important AI-generated claim, record:
+
+1. the prompt;
+2. the output;
+3. how you verified it;
+4. whether it changed the project;
+5. whether any generated code or text remains in the final submission.
+:::
+
+## 24.10 Project quality rubric
+
+A strong project is balanced. A technically sophisticated model with weak evaluation is not enough; a polished report with no mathematical target is not enough. The following rubric can guide self-assessment.
+
+::: {.interactive-card}
+<div id="ch24-rubric" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh24Rubric("ch24-rubric");
+});
+</script>
+:::
+
+A useful grading decomposition is:
+$$
+S
+=0.15S_{\mathrm{question}}
++0.15S_{\mathrm{theory}}
++0.15S_{\mathrm{baseline}}
++0.20S_{\mathrm{method}}
++0.15S_{\mathrm{evaluation}}
++0.10S_{\mathrm{reproducibility}}
++0.10S_{\mathrm{communication}}.
+$$
+The weights may be adjusted, but the principle is that the project should be judged as a complete scientific object.
+
+## 24.11 Project archetypes
+
+Below are possible project types aligned with the course.
+
+### Bayesian or probabilistic project
+
+Possible question:
+
+> Does Bayesian regression provide better calibrated uncertainty than ridge regression in a small-data nonlinear setting?
+
+Core elements:
+
+- posterior distribution;
+- prior sensitivity;
+- posterior predictive checks;
+- calibration plot;
+- comparison with non-Bayesian baseline.
+
+### MCMC project
+
+Possible question:
+
+> How do Metropolis-Hastings and Gibbs sampling compare in effective sample size for a correlated posterior?
+
+Core elements:
+
+- target distribution;
+- proposal or conditional distributions;
+- trace plots;
+- autocorrelation;
+- effective sample size;
+- sensitivity to tuning.
+
+### Kernel or Gaussian-process project
+
+Possible question:
+
+> How do RBF kernel ridge regression and Gaussian-process regression compare as the length-scale changes?
+
+Core elements:
+
+- kernel matrix;
+- regularization;
+- marginal likelihood or cross-validation;
+- uncertainty bands;
+- computational scaling.
+
+### Latent-variable project
+
+Possible question:
+
+> Do PPCA, factor analysis, and ICA recover different structure in the same high-dimensional data?
+
+Core elements:
+
+- latent dimension selection;
+- reconstruction error;
+- explained variance or likelihood;
+- interpretability of factors;
+- stability under resampling.
+
+### TDA project
+
+Possible question:
+
+> Do persistence summaries improve classification beyond standard geometric features?
+
+Core elements:
+
+- filtration choice;
+- persistence diagram or barcode;
+- vectorization of topological features;
+- baseline geometric features;
+- classifier evaluation.
+
+### Causal or A/B testing project
+
+Possible question:
+
+> What assumptions are needed for a predictive model to estimate a treatment effect, and how sensitive is the conclusion?
+
+Core elements:
+
+- estimand;
+- identification assumptions;
+- adjustment or randomization;
+- uncertainty interval;
+- sensitivity analysis.
+
+## 24.12 Report structure
+
+A final report should be readable as a short research paper.
+
+1. **Abstract.** One paragraph: question, method, result, limitation.
+2. **Introduction.** Motivation and contribution.
+3. **Mathematical formulation.** Data, target, model class, loss, assumptions.
+4. **Methods.** Baseline, advanced method, hyperparameters, implementation.
+5. **Experiments.** Data split, metrics, ablations, uncertainty.
+6. **Results.** Tables and figures with interpretation.
+7. **Discussion.** What worked, what failed, and why.
+8. **Limitations.** Data, assumptions, computation, generalization.
+9. **Reproducibility statement.** Code, data, environment, seeds.
+10. **AI-use statement.** How AI assistance was used and verified.
+
+A good abstract has the form:
+
+> We study [question] using [data]. We compare [baseline] with [advanced method]. The advanced method improves [metric] by [amount] under [evaluation protocol]. Ablations suggest [mechanism]. Limitations include [limitation].
+
+## 24.13 Presentation structure
+
+A final presentation should be short and precise. For a 10--12 minute presentation, use approximately:
+
+1. Title and question.
+2. Why the problem matters.
+3. Data and target.
+4. Baseline.
+5. Advanced method.
+6. Key mathematical idea.
+7. Evaluation protocol.
+8. Main result table.
+9. Ablation or diagnostic figure.
+10. Limitation and next step.
+
+Do not spend half the talk on background. The audience should know by slide 3 what you are trying to estimate or predict.
+
+## 24.14 Python example: one complete mini-project
+
+The following example gives a compact project workflow. We simulate a nonlinear regression problem, compare a baseline linear model with an advanced kernel model, report paired improvement, and compute a bootstrap interval.
+
+```{python}
+#| label: py-ch24-mini-project
+#| fig-cap: "A compact reproducible mini-project: baseline versus kernel method."
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+from sklearn.model_selection import train_test_split, GridSearchCV, KFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import Ridge
+from sklearn.kernel_ridge import KernelRidge
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+
+rng = np.random.default_rng(7339)
+
+# 1. Data-generating mechanism
+n = 360
+X = rng.uniform(-3, 3, size=(n, 2))
+f_true = np.sin(1.5 * X[:, 0]) + 0.4 * X[:, 1] ** 2 - 0.3 * X[:, 0] * X[:, 1]
+y = f_true + rng.normal(0, 0.45, size=n)
+
+# 2. Split once for final assessment
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.30, random_state=7339
+)
+
+# 3. Baseline: scaled ridge regression
+baseline = Pipeline([
+    ("scale", StandardScaler()),
+    ("ridge", Ridge())
+])
+
+baseline_grid = {
+    "ridge__alpha": np.logspace(-3, 3, 13)
+}
+
+# 4. Advanced method: RBF kernel ridge regression
+advanced = Pipeline([
+    ("scale", StandardScaler()),
+    ("krr", KernelRidge(kernel="rbf"))
+])
+
+advanced_grid = {
+    "krr__alpha": np.logspace(-3, 1, 9),
+    "krr__gamma": np.logspace(-2, 1, 10)
+}
+
+cv = KFold(n_splits=5, shuffle=True, random_state=7339)
+
+baseline_search = GridSearchCV(
+    baseline,
+    baseline_grid,
+    scoring="neg_mean_squared_error",
+    cv=cv
+)
+advanced_search = GridSearchCV(
+    advanced,
+    advanced_grid,
+    scoring="neg_mean_squared_error",
+    cv=cv
+)
+
+baseline_search.fit(X_train, y_train)
+advanced_search.fit(X_train, y_train)
+
+pred_base = baseline_search.predict(X_test)
+pred_adv = advanced_search.predict(X_test)
+
+rows = []
+for name, pred in [("Baseline ridge", pred_base), ("RBF kernel ridge", pred_adv)]:
+    rows.append({
+        "model": name,
+        "test_mse": mean_squared_error(y_test, pred),
+        "test_mae": mean_absolute_error(y_test, pred),
+        "test_r2": r2_score(y_test, pred)
+    })
+
+summary = pd.DataFrame(rows)
+summary
+```
+
+```{python}
+#| label: py-ch24-paired-bootstrap
+#| fig-cap: "Bootstrap distribution of paired MSE improvement."
+loss_base = (y_test - pred_base) ** 2
+loss_adv = (y_test - pred_adv) ** 2
+paired_improvement = loss_base - loss_adv
+
+observed_delta = paired_improvement.mean()
+se_delta = paired_improvement.std(ddof=1) / np.sqrt(len(paired_improvement))
+
+B = 2000
+boot = np.empty(B)
+for b in range(B):
+    idx = rng.integers(0, len(y_test), size=len(y_test))
+    boot[b] = paired_improvement[idx].mean()
+
+ci_low, ci_high = np.quantile(boot, [0.025, 0.975])
+
+print(f"Observed MSE improvement: {observed_delta:.3f}")
+print(f"Approximate SE: {se_delta:.3f}")
+print(f"Bootstrap 95% CI: [{ci_low:.3f}, {ci_high:.3f}]")
+
+plt.figure(figsize=(7, 4))
+plt.hist(boot, bins=35, alpha=0.85)
+plt.axvline(0, linestyle="--", label="no improvement")
+plt.axvline(observed_delta, linestyle="-", label="observed improvement")
+plt.xlabel("paired MSE improvement")
+plt.ylabel("bootstrap frequency")
+plt.title("Uncertainty in model improvement")
+plt.legend()
+plt.show()
+```
+
+```{python}
+#| label: py-ch24-figure
+#| fig-cap: "Predicted versus observed test responses."
+plt.figure(figsize=(5, 5))
+plt.scatter(y_test, pred_base, alpha=0.55, label="baseline ridge")
+plt.scatter(y_test, pred_adv, alpha=0.55, label="RBF kernel ridge")
+lo = min(y_test.min(), pred_base.min(), pred_adv.min())
+hi = max(y_test.max(), pred_base.max(), pred_adv.max())
+plt.plot([lo, hi], [lo, hi], linestyle="--")
+plt.xlabel("observed y")
+plt.ylabel("predicted y")
+plt.title("Final test-set predictions")
+plt.legend()
+plt.show()
+```
+
+The key project features are visible:
+
+- a known data-generating mechanism for validation;
+- a simple baseline;
+- an advanced method;
+- cross-validation only on training data;
+- a final test set;
+- paired uncertainty for the improvement;
+- a diagnostic plot.
+
+## 24.15 AI-assisted project prompts
+
+::: {.ai-box}
+**Prompt 1: translating a topic into a target.**
+
+I am designing an advanced machine learning project on [topic]. Help me translate the vague question into a precise statistical learning problem. Identify the data units, features, target, loss function, baseline, advanced method, evaluation metric, and likely failure modes. Do not invent results.
+:::
+
+::: {.ai-box}
+**Prompt 2: finding leakage.**
+
+Here is my project pipeline: [paste pipeline]. Audit it for data leakage. Check preprocessing, feature selection, hyperparameter tuning, repeated observations, target encoding, PCA, graph construction, and use of test data. Return a numbered list of risks and fixes.
+:::
+
+::: {.ai-box}
+**Prompt 3: ablation plan.**
+
+My advanced model has these components: [list components]. Propose an ablation study. For each ablation, state what hypothesis it tests, what metric should be compared, and what conclusion would follow if performance changes.
+:::
+
+::: {.ai-box}
+**Prompt 4: verification of theory.**
+
+I derived the following formula: [paste formula]. Check the derivation line by line. Identify assumptions, dimensions of matrices, and possible missing constants. If a step is wrong, give a minimal correction.
+:::
+
+## 24.16 Project checklist
+
+Before submitting, verify the following.
+
+### Mathematical checklist
+
+- The target is clearly defined.
+- The model class is specified.
+- The loss, likelihood, posterior, or optimization objective is written down.
+- The baseline is appropriate.
+- Hyperparameters are selected without test leakage.
+- Assumptions are stated.
+- Limitations are acknowledged.
+
+### Computational checklist
+
+- Code runs from a clean environment.
+- Random seeds are fixed or variability is reported.
+- All figures and tables are generated from code.
+- Data split is saved.
+- Metrics are computed on the correct data.
+- The final test set is not used for tuning.
+- Notebook outputs are reproducible.
+
+### Communication checklist
+
+- The introduction states the question and contribution.
+- The method section is specific enough to reproduce.
+- Results include baseline, advanced model, and uncertainty.
+- At least one ablation or diagnostic is included.
+- The conclusion does not overclaim.
+- AI assistance is disclosed and verified.
+
+## Exercises
+
+1. **Risk and empirical risk.** For squared-error regression, write the population risk and empirical risk. Explain why minimizing empirical risk can overfit.
+
+2. **Baseline comparison.** Suppose model A and model B are evaluated on the same $m$ test points. Derive the paired standard error for the difference in mean loss.
+
+3. **Ablation logic.** A model has preprocessing $P$, representation $R$, and classifier $C$. Define three ablated models and explain what each tests.
+
+4. **Data leakage.** Give three examples of data leakage in a project using PCA before classification.
+
+5. **Bootstrap interval.** Write pseudo-code for a bootstrap confidence interval for AUC.
+
+6. **Paper reading.** Choose a paper and identify the problem, model, objective, algorithm, theorem or claim, and empirical evidence.
+
+7. **AI verification.** Give one example where an AI assistant could help a project and one example where it could mislead the project.
+
+## Mini-project prompt
+
+Choose one method from the course and design a complete project around it. Your proposal should include:
+
+1. project title;
+2. question and motivation;
+3. data source or simulation design;
+4. mathematical target;
+5. baseline;
+6. advanced method;
+7. evaluation metric;
+8. validation protocol;
+9. ablation plan;
+10. uncertainty plan;
+11. expected limitation;
+12. AI-use and verification plan.
+
+Then implement a small prototype and produce one table, one figure, and one paragraph interpreting the result.
+
+## Chapter summary
+
+A project is a complete argument. The argument begins with a question, translates it into a mathematical target, uses a baseline as a control, applies an advanced method for a reason, evaluates fairly, checks uncertainty, and communicates limitations. The methods in this course are powerful, but the final project should show something deeper: the ability to think statistically, mathematically, computationally, and critically about machine learning.

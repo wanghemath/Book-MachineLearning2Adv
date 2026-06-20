@@ -1,0 +1,21 @@
+name: advanced-ml-slt2
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - pandas
+  - scipy
+  - matplotlib
+  - scikit-learn
+  - statsmodels
+  - plotly
+  - jupyter
+  - notebook
+  - pip
+  - pip:
+      - pymc
+      - arviz
+      - umap-learn
+      - ripser
+      - persim

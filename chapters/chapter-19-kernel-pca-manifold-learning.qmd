@@ -1,0 +1,790 @@
+---
+title: "Chapter 19. Kernel PCA and Nonlinear Manifold Learning"
+---
+
+::: {.hero-box}
+**Part:** Latent Variables, Dimension Reduction, and Representation Learning  
+**Chapter goal:** Linear PCA finds the best linear subspace. Kernel PCA and manifold learning ask a deeper question: what if high-dimensional data are organized by a nonlinear low-dimensional geometry? This chapter develops kernel PCA from the centered Gram matrix, then compares it with geometric manifold-learning methods such as MDS, ISOMAP, t-SNE, and UMAP.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain why ordinary PCA can fail on nonlinear data such as circles, moons, and Swiss rolls.
+2. Define a feature map $\phi:\mathcal X\to \mathcal H$ and perform PCA implicitly in feature space.
+3. Construct and center a Gram matrix using
+   $$
+   K_c = HKH,\qquad H=I_n-\frac1n\mathbf 1\mathbf 1^T.
+   $$
+4. Derive kernel PCA coordinates from the eigenvectors of the centered kernel matrix.
+5. Explain the role of kernel hyperparameters such as the RBF bandwidth.
+6. Distinguish kernel PCA from kernel ridge regression and Gaussian-process regression.
+7. Explain the manifold hypothesis and the difference between Euclidean distance and geodesic distance.
+8. Derive classical multidimensional scaling from pairwise distances.
+9. Explain the ISOMAP algorithm: neighborhood graph, shortest-path distances, and MDS.
+10. Compare PCA, kernel PCA, MDS, ISOMAP, t-SNE, and UMAP by objective, geometry, and typical use.
+11. Implement kernel PCA and simple ISOMAP-style embeddings in Python.
+12. Use AI tools to test derivations, diagnose embedding failures, and design careful visualization experiments.
+
+::: {.note}
+Your continuous latent-variable notes introduce dimension reduction as the process of combining high-dimensional information in $\mathbb R^d$ into lower-dimensional representations in $\mathbb R^k$, and list projection methods and manifold learning as two main directions. They also list PCA, factor analysis, kernel PCA, ICA, ISOMAP, locally linear embedding, and MDS as related methods. This chapter develops the nonlinear projection and manifold-learning branch of that material.
+:::
+
+## 19.1 Why nonlinear dimension reduction?
+
+In Chapter 17, PCA used a linear subspace. If the centered data matrix is
+$$
+X=\begin{bmatrix}x_1^T\\ \vdots \\ x_n^T\end{bmatrix}\in\mathbb R^{n\times d},
+$$
+then PCA finds directions $v_1,\ldots,v_k$ maximizing projected variance:
+$$
+\max_{V^TV=I_k}\operatorname{tr}(V^TX^TXV).
+$$
+The low-dimensional coordinates are
+$$
+Z=XV_k.
+$$
+
+This works very well when the dominant structure is approximately linear. But many datasets have nonlinear geometry:
+
+- images under rotation or lighting changes;
+- gene-expression profiles along a developmental path;
+- point clouds sampled from a curved surface;
+- text or embedding vectors organized by semantic neighborhoods;
+- simulation data controlled by a few nonlinear physical parameters.
+
+A standard example is a Swiss roll. The data live in $\mathbb R^3$, but their intrinsic coordinates are two-dimensional: position along the roll and height. Euclidean distance in $\mathbb R^3$ may declare two points close because they are on nearby layers of the roll, even though traveling along the surface takes much longer.
+
+::: {.theory-box}
+**Manifold hypothesis.** High-dimensional observations often concentrate near a much lower-dimensional set $\mathcal M\subset\mathbb R^d$. If $\dim(\mathcal M)=k\ll d$, then learning on $\mathcal M$ may be easier than learning in the ambient space.
+:::
+
+Nonlinear dimension reduction has two broad strategies.
+
+1. **Kernel methods:** Map data into a possibly high-dimensional feature space $\mathcal H$ and use linear methods there.
+2. **Manifold methods:** Build a low-dimensional representation that preserves local neighborhoods, geodesic distances, or probability-based similarities.
+
+Kernel PCA is the bridge between PCA and kernel methods.
+
+## 19.2 PCA in feature space
+
+Let
+$$
+\phi:\mathcal X\to \mathcal H
+$$
+be a feature map into an inner-product space. Instead of doing PCA on $x_i$, we do PCA on
+$$
+\phi(x_1),\ldots,\phi(x_n).
+$$
+
+Assume the feature vectors are centered in feature space:
+$$
+\sum_{i=1}^n \phi(x_i)=0.
+$$
+The feature-space covariance operator is
+$$
+C = \frac1n\sum_{i=1}^n \phi(x_i)\otimes \phi(x_i).
+$$
+A principal direction $v\in\mathcal H$ satisfies
+$$
+Cv=\lambda v.
+$$
+Since $C$ is built from the training feature vectors, every nonzero eigenvector lies in their span:
+$$
+ v=\sum_{i=1}^n \alpha_i\phi(x_i).
+$$
+Substitute into the eigenvalue equation. For each $j$, take inner product with $\phi(x_j)$:
+$$
+\left\langle \phi(x_j), Cv\right\rangle
+=\lambda \left\langle \phi(x_j),v\right\rangle.
+$$
+The left side is
+$$
+\frac1n\sum_{i=1}^n \left\langle \phi(x_j),\phi(x_i)\right\rangle
+\left\langle \phi(x_i),v\right\rangle.
+$$
+Define the kernel
+$$
+k(x,z)=\langle \phi(x),\phi(z)\rangle_{\mathcal H}
+$$
+and the Gram matrix
+$$
+K_{ij}=k(x_i,x_j).
+$$
+Then the feature-space PCA eigenproblem reduces to the finite-dimensional kernel eigenproblem
+$$
+K\alpha = n\lambda \alpha.
+$$
+
+::: {.theory-box}
+**Kernel PCA principle.** PCA in feature space can be computed without explicitly constructing $\phi(x)$; it only requires the Gram matrix $K_{ij}=k(x_i,x_j)$.
+:::
+
+This is the same kernel trick that appeared in kernel ridge regression and Gaussian processes, but now the task is unsupervised representation learning.
+
+## 19.3 Centering the kernel matrix
+
+Ordinary PCA assumes centered data. Kernel PCA must center the feature vectors $\phi(x_i)$ in $\mathcal H$. The centered feature vector is
+$$
+\tilde\phi(x_i)=\phi(x_i)-\bar\phi,
+\qquad
+\bar\phi=\frac1n\sum_{r=1}^n\phi(x_r).
+$$
+The centered kernel matrix has entries
+$$
+(K_c)_{ij}
+=\langle \tilde\phi(x_i),\tilde\phi(x_j)\rangle.
+$$
+Expanding gives
+$$
+(K_c)_{ij}
+=K_{ij}
+-\frac1n\sum_{r=1}^nK_{ir}
+-\frac1n\sum_{s=1}^nK_{sj}
++\frac1{n^2}\sum_{r=1}^n\sum_{s=1}^nK_{rs}.
+$$
+In matrix form,
+$$
+K_c = HKH,
+\qquad
+H = I_n - \frac1n\mathbf 1\mathbf 1^T.
+$$
+
+This formula is essential. If we forget to center $K$, the first kernel component may mostly measure the feature-space mean instead of a direction of variation.
+
+::: {.theory-box}
+**Centered Gram matrix.** The matrix $H$ subtracts row and column means. Therefore
+$$
+K_c\mathbf 1=0,
+\qquad
+\mathbf 1^TK_c=0^T.
+$$
+The centered kernel matrix is the Gram matrix of centered feature vectors.
+:::
+
+:::: {.interactive-card}
+### Interactive 19.1: raw kernel versus centered kernel
+
+The RBF kernel is
+$$
+k(x,z)=\exp\left(-\frac{\|x-z\|^2}{2\ell^2}\right).
+$$
+Use the bandwidth slider to compare the raw Gram matrix $K$ and the centered Gram matrix $HKH$. The centered matrix has approximately zero row and column means.
+
+<div class="ml2-control-panel">
+  <label>RBF length scale $\ell$: <span id="ch19-center-ell-value">0.45</span></label>
+  <input id="ch19-center-ell" type="range" min="0.12" max="1.50" step="0.03" value="0.45">
+</div>
+<div id="ch19-center-plot" class="plotly-demo"></div>
+<div id="ch19-center-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh19KernelCentering({
+    plotId: "ch19-center-plot",
+    ellId: "ch19-center-ell",
+    ellValueId: "ch19-center-ell-value",
+    summaryId: "ch19-center-summary"
+  });
+});
+</script>
+::::
+
+## 19.4 Kernel PCA coordinates
+
+Let the centered kernel matrix have eigen-decomposition
+$$
+K_c u_m = \gamma_m u_m,
+\qquad
+\gamma_1\ge \gamma_2\ge \cdots\ge 0.
+$$
+Some books write $\gamma_m=n\lambda_m$, where $\lambda_m$ is the covariance-operator eigenvalue.
+
+The $m$-th feature-space principal direction is
+$$
+v_m=\sum_{i=1}^n\alpha_{mi}\tilde\phi(x_i),
+$$
+where the coefficients are normalized so that $\|v_m\|_{\mathcal H}=1$. Since
+$$
+\|v_m\|_{\mathcal H}^2 = \alpha_m^T K_c \alpha_m,
+$$
+choosing
+$$
+\alpha_m = \frac{u_m}{\sqrt{\gamma_m}}
+$$
+gives unit norm.
+
+The coordinate of a training point $x_i$ on component $m$ is
+$$
+z_{im}
+=\langle v_m,\tilde\phi(x_i)\rangle
+=\sum_{j=1}^n\alpha_{mj}(K_c)_{ji}
+=\sqrt{\gamma_m}\,u_{mi}.
+$$
+Therefore the kernel PCA embedding can be written as
+$$
+Z_{im}=\sqrt{\gamma_m}\,u_{mi},
+\qquad m=1,\\ldots,k.
+$$
+
+::: {.theory-box}
+**Training coordinates in kernel PCA.** If $K_cu_m=\gamma_m u_m$ and $\|u_m\|_2=1$, then the training coordinates are
+$$
+z_m = \sqrt{\gamma_m}u_m.
+$$
+Thus kernel PCA is an eigen-decomposition of the centered Gram matrix.
+:::
+
+For a new point $x_*$, first compute the centered kernel vector
+$$
+\tilde k_*(i)
+= k(x_i,x_*)
+-\frac1n\sum_{r=1}^nk(x_r,x_*)
+-\frac1n\sum_{s=1}^nK_{is}
++\frac1{n^2}\sum_{r=1}^n\sum_{s=1}^nK_{rs}.
+$$
+Then
+$$
+z_{*m}=\sum_{i=1}^n\alpha_{mi}\tilde k_*(i)
+=\frac1{\sqrt{\gamma_m}}\sum_{i=1}^n u_{mi}\tilde k_*(i).
+$$
+This out-of-sample formula is important if kernel PCA is used as preprocessing for a downstream supervised model.
+
+## 19.5 The RBF kernel and nonlinear separation
+
+The RBF kernel is especially common:
+$$
+k_\gamma(x,z)=\exp(-\gamma\|x-z\|^2),
+\qquad
+\gamma=\frac1{2\ell^2}.
+$$
+Small $\gamma$ gives a broad kernel: most points look similar. Large $\gamma$ gives a narrow kernel: only very close points look similar. Kernel PCA is very sensitive to this hyperparameter.
+
+:::: {.interactive-card}
+### Interactive 19.2: kernel PCA on concentric circles
+
+Concentric circles are not well described by a one-dimensional linear projection. Kernel PCA with an RBF kernel can unfold the radial nonlinear structure. Change $\gamma$ and the noise level. The right panel shows the first two kernel principal coordinates.
+
+<div class="ml2-control-panel">
+  <label>RBF parameter $\gamma$: <span id="ch19-kpca-gamma-value">2.50</span></label>
+  <input id="ch19-kpca-gamma" type="range" min="0.05" max="8.00" step="0.05" value="2.50">
+  <label>Noise level: <span id="ch19-kpca-noise-value">0.04</span></label>
+  <input id="ch19-kpca-noise" type="range" min="0.00" max="0.18" step="0.01" value="0.04">
+</div>
+<div id="ch19-kpca-plot" class="plotly-demo"></div>
+<div id="ch19-kpca-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh19KPCAConcentric({
+    plotId: "ch19-kpca-plot",
+    gammaId: "ch19-kpca-gamma",
+    gammaValueId: "ch19-kpca-gamma-value",
+    noiseId: "ch19-kpca-noise",
+    noiseValueId: "ch19-kpca-noise-value",
+    summaryId: "ch19-kpca-summary"
+  });
+});
+</script>
+::::
+
+The interactive figure is intentionally small enough that the browser can compute the centered Gram matrix and its top eigenvectors directly. This mirrors the mathematical algorithm:
+
+1. Compute $K_{ij}=\exp(-\gamma\|x_i-x_j\|^2)$.
+2. Center $K_c=HKH$.
+3. Solve $K_cu_m=\gamma_m u_m$.
+4. Embed by $z_{im}=\sqrt{\gamma_m}u_{mi}$.
+
+## 19.6 Kernel PCA as unsupervised feature engineering
+
+Kernel PCA produces transformed features
+$$
+x_i\mapsto z_i=(z_{i1},\ldots,z_{ik}).
+$$
+These features can be used for:
+
+- visualization;
+- clustering;
+- denoising;
+- anomaly detection;
+- preprocessing before regression or classification.
+
+But kernel PCA is not automatically better than PCA. It has important limitations:
+
+- the embedding depends strongly on kernel choice and bandwidth;
+- the components are less interpretable than linear loadings;
+- the $n\times n$ Gram matrix costs $O(n^2)$ memory;
+- eigen-decomposition costs $O(n^3)$ in general;
+- out-of-sample extension must be handled carefully;
+- distances in kernel PCA space are not always faithful to intrinsic geometry.
+
+::: {.callout-warning}
+Kernel PCA is unsupervised. It does not know the target label $y$. A visually separated kernel PCA embedding does not guarantee better prediction unless the representation preserves label-relevant structure.
+:::
+
+## 19.7 Classical multidimensional scaling
+
+Kernel PCA begins from similarities. Classical multidimensional scaling, or classical MDS, begins from pairwise distances.
+
+Suppose we have squared distances
+$$
+D_{ij}^2=\|z_i-z_j\|^2
+$$
+between unknown centered points $z_1,\ldots,z_n\in\mathbb R^k$. Let
+$$
+B=ZZ^T
+$$
+be the Gram matrix of the unknown centered points. For centered points,
+$$
+D_{ij}^2 = B_{ii}+B_{jj}-2B_{ij}.
+$$
+Classical MDS recovers the centered Gram matrix by double-centering squared distances:
+$$
+B=-\frac12HD^{(2)}H,
+$$
+where $D^{(2)}$ is the matrix of squared distances and
+$$
+H=I_n-\frac1n\mathbf 1\mathbf 1^T.
+$$
+Then we eigen-decompose
+$$
+B=U\Lambda U^T
+$$
+and take
+$$
+Z_k=U_k\Lambda_k^{1/2}.
+$$
+
+::: {.theory-box}
+**MDS and kernel PCA are closely related.** Kernel PCA diagonalizes a centered similarity matrix. Classical MDS diagonalizes a centered matrix constructed from distances:
+$$
+B=-\frac12HD^{(2)}H.
+$$
+Both methods ultimately produce coordinates from eigenvectors of a centered positive semidefinite matrix.
+:::
+
+## 19.8 ISOMAP: replacing Euclidean distance by geodesic distance
+
+PCA and MDS use ambient Euclidean geometry. If data lie on a curved manifold, Euclidean distance can be misleading. ISOMAP tries to approximate geodesic distance along the manifold.
+
+The ISOMAP algorithm is:
+
+1. Build a neighborhood graph: connect each point to its $k$ nearest neighbors.
+2. Weight edges by Euclidean distances.
+3. Compute shortest-path distances on the graph.
+4. Apply classical MDS to the shortest-path distance matrix.
+
+If the sample is dense and the neighborhood graph is appropriate, shortest-path distances approximate geodesic distances on the underlying manifold.
+
+:::: {.interactive-card}
+### Interactive 19.3: Swiss roll, PCA, and ISOMAP idea
+
+The Swiss roll has a two-dimensional intrinsic geometry. The left panel shows a linear PCA embedding. The right panel shows a simple ISOMAP-style embedding computed from a $k$-nearest-neighbor graph and classical MDS. The color represents the true roll parameter.
+
+<div class="ml2-control-panel">
+  <label>Neighborhood size $k$: <span id="ch19-isomap-k-value">8</span></label>
+  <input id="ch19-isomap-k" type="range" min="4" max="16" step="1" value="8">
+</div>
+<div id="ch19-isomap-plot" class="plotly-demo"></div>
+<div id="ch19-isomap-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh19SwissRollIsomap({
+    plotId: "ch19-isomap-plot",
+    kId: "ch19-isomap-k",
+    kValueId: "ch19-isomap-k-value",
+    summaryId: "ch19-isomap-summary"
+  });
+});
+</script>
+::::
+
+The method is sensitive to $k$.
+
+- If $k$ is too small, the graph may disconnect.
+- If $k$ is too large, edges may jump across different layers of the manifold.
+- A good $k$ should preserve local neighborhoods while allowing global paths.
+
+This is a common theme in manifold learning: **local geometry is easier to estimate than global geometry**, but global structure must be assembled from local information.
+
+## 19.9 Locally linear embedding, t-SNE, and UMAP
+
+Kernel PCA and ISOMAP are classical spectral methods. Other nonlinear dimension-reduction tools use different objectives.
+
+### Locally linear embedding
+
+Locally linear embedding, or LLE, assumes each point can be reconstructed from its local neighbors:
+$$
+x_i\approx \sum_{j\in N(i)}w_{ij}x_j,
+\qquad
+\sum_{j\in N(i)}w_{ij}=1.
+$$
+After estimating the weights $w_{ij}$ in the original space, LLE finds low-dimensional points $z_i$ that preserve the same reconstruction weights:
+$$
+\min_{z_1,\ldots,z_n}\sum_i\left\|z_i-\sum_{j\in N(i)}w_{ij}z_j\right\|^2.
+$$
+
+### t-SNE
+
+t-SNE converts pairwise distances into probabilities. In high dimension, define similarities $p_{ij}$ so nearby points have large probability. In low dimension, define similarities $q_{ij}$ using a heavy-tailed Student distribution. The embedding minimizes
+$$
+\operatorname{KL}(P\|Q)=\sum_{i\ne j}p_{ij}\log\frac{p_{ij}}{q_{ij}}.
+$$
+It is powerful for visualization of local clusters, but global distances and cluster sizes can be misleading.
+
+### UMAP
+
+UMAP constructs a weighted neighbor graph using ideas from metric geometry and fuzzy simplicial sets, then optimizes a low-dimensional graph layout. In practice, UMAP often preserves local structure well and scales better than many older methods.
+
+:::: {.interactive-card}
+### Interactive 19.4: method map for nonlinear dimension reduction
+
+Different embedding methods preserve different notions of structure. Use the selector to highlight methods by the kind of geometry they emphasize.
+
+<div class="ml2-control-panel">
+  <label>Highlight group:</label>
+  <select id="ch19-map-focus">
+    <option value="all">All methods</option>
+    <option value="linear">Linear / spectral baseline</option>
+    <option value="kernel">Kernel / similarity</option>
+    <option value="geodesic">Geodesic / manifold</option>
+    <option value="local">Local-neighborhood visualization</option>
+  </select>
+</div>
+<div id="ch19-method-map" class="plotly-demo"></div>
+<div id="ch19-method-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh19MethodMap({
+    plotId: "ch19-method-map",
+    focusId: "ch19-map-focus",
+    summaryId: "ch19-method-summary"
+  });
+});
+</script>
+::::
+
+## 19.10 Comparing methods
+
+| Method | Input | Preserves | Main computation | Strength | Main risk |
+|---|---|---|---|---|---|
+| PCA | coordinates | global linear variance | SVD/eigenvectors | simple, stable, interpretable | misses nonlinear structure |
+| Kernel PCA | kernel similarities | variance in feature space | centered Gram eigenvectors | nonlinear spectral features | kernel sensitivity, scaling |
+| Classical MDS | distances | pairwise distances | double-centering + eigenvectors | distance-based embedding | needs meaningful distances |
+| ISOMAP | coordinates | approximate geodesic distances | kNN graph + shortest paths + MDS | unfolds curved manifolds | graph shortcuts or disconnection |
+| LLE | coordinates | local linear reconstruction | neighbor weights + eigenvectors | local manifold structure | sensitive to neighborhood size |
+| t-SNE | coordinates/distances | local probability neighborhoods | KL optimization | cluster visualization | unstable global geometry |
+| UMAP | coordinates/distances | local fuzzy graph structure | graph layout optimization | scalable visualization | parameter-sensitive |
+
+A good workflow is:
+
+1. Start with PCA as a baseline.
+2. Try kernel PCA if nonlinear similarity is important and $n$ is moderate.
+3. Try ISOMAP if geodesic geometry is plausible.
+4. Use t-SNE or UMAP mainly for exploratory visualization.
+5. Validate embeddings by downstream tasks, stability checks, and domain knowledge.
+
+## 19.11 Python example: kernel PCA from scratch
+
+```{python}
+#| label: ch19-kpca-from-scratch
+#| fig-cap: "Kernel PCA from scratch on concentric circles."
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+
+n = 220
+angles = rng.uniform(0, 2*np.pi, n)
+labels = rng.integers(0, 2, n)
+radii = np.where(labels == 0, 1.0, 2.0)
+X = np.column_stack([radii*np.cos(angles), radii*np.sin(angles)])
+X += 0.08 * rng.normal(size=X.shape)
+
+def rbf_kernel(X, gamma):
+    sq = np.sum(X**2, axis=1, keepdims=True)
+    D2 = sq + sq.T - 2 * X @ X.T
+    return np.exp(-gamma * np.maximum(D2, 0.0))
+
+def center_kernel(K):
+    n = K.shape[0]
+    H = np.eye(n) - np.ones((n, n)) / n
+    return H @ K @ H
+
+gamma = 1.2
+K = rbf_kernel(X, gamma=gamma)
+Kc = center_kernel(K)
+
+evals, evecs = np.linalg.eigh(Kc)
+order = np.argsort(evals)[::-1]
+evals = evals[order]
+evecs = evecs[:, order]
+positive = evals[:2] > 1e-12
+Z = evecs[:, :2] * np.sqrt(np.maximum(evals[:2], 0.0))
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+axes[0].scatter(X[:, 0], X[:, 1], c=labels, s=20)
+axes[0].set_title("Original coordinates")
+axes[0].set_aspect("equal")
+axes[1].scatter(Z[:, 0], Z[:, 1], c=labels, s=20)
+axes[1].set_title("Kernel PCA coordinates")
+axes[1].set_aspect("equal")
+plt.show()
+
+print("Top six centered-kernel eigenvalues:", np.round(evals[:6], 3))
+print("Positive first two components?", positive)
+```
+
+Notice that this code does not explicitly construct $\phi(x)$. The entire computation uses only $K$.
+
+## 19.12 Python example: out-of-sample kernel PCA coordinates
+
+For a new point $x_*$, the centered kernel vector must be centered using the training kernel statistics. The formula is
+$$
+\tilde k_* = k_* - \bar k_*\mathbf 1 - r + \bar K\mathbf 1,
+$$
+where
+$$
+k_* = (k(x_1,x_*),\ldots,k(x_n,x_*))^T,
+$$
+$r_i=\frac1n\sum_j K_{ij}$ is the training row mean, and $\bar K=\frac1{n^2}\sum_{ij}K_{ij}$.
+
+```{python}
+#| label: ch19-out-of-sample
+#| fig-cap: "Out-of-sample projection into kernel PCA coordinates."
+
+def kpca_fit(X_train, gamma, n_components=2):
+    K = rbf_kernel(X_train, gamma)
+    row_mean = K.mean(axis=1)
+    total_mean = K.mean()
+    Kc = center_kernel(K)
+    evals, evecs = np.linalg.eigh(Kc)
+    order = np.argsort(evals)[::-1]
+    evals = evals[order][:n_components]
+    evecs = evecs[:, order][:, :n_components]
+    alphas = evecs / np.sqrt(np.maximum(evals, 1e-12))
+    return {
+        "X_train": X_train,
+        "gamma": gamma,
+        "evals": evals,
+        "evecs": evecs,
+        "alphas": alphas,
+        "row_mean": row_mean,
+        "total_mean": total_mean,
+    }
+
+def kpca_transform(model, X_new):
+    X_train = model["X_train"]
+    gamma = model["gamma"]
+    sq_new = np.sum(X_new**2, axis=1, keepdims=True)
+    sq_train = np.sum(X_train**2, axis=1, keepdims=True).T
+    D2 = sq_new + sq_train - 2 * X_new @ X_train.T
+    K_new = np.exp(-gamma * np.maximum(D2, 0.0))
+    new_mean = K_new.mean(axis=1, keepdims=True)
+    K_new_centered = K_new - new_mean - model["row_mean"][None, :] + model["total_mean"]
+    return K_new_centered @ model["alphas"]
+
+model = kpca_fit(X, gamma=1.2, n_components=2)
+X_test = np.array([[0, 0], [1, 0], [2, 0], [0, 2]])
+Z_test = kpca_transform(model, X_test)
+print(np.round(Z_test, 3))
+```
+
+## 19.13 Python example: ISOMAP by shortest paths and MDS
+
+```{python}
+#| label: ch19-simple-isomap
+#| fig-cap: "A simple ISOMAP-style embedding on a Swiss roll."
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(19)
+n = 180
+t = 1.5 * np.pi * (1 + 2 * rng.random(n))
+h = 2 * rng.random(n)
+X3 = np.column_stack([t * np.cos(t), h, t * np.sin(t)])
+X3 += 0.15 * rng.normal(size=X3.shape)
+
+def pairwise_distances(X):
+    sq = np.sum(X**2, axis=1, keepdims=True)
+    D2 = sq + sq.T - 2 * X @ X.T
+    return np.sqrt(np.maximum(D2, 0.0))
+
+def classical_mds(D, n_components=2):
+    n = D.shape[0]
+    H = np.eye(n) - np.ones((n, n)) / n
+    B = -0.5 * H @ (D**2) @ H
+    evals, evecs = np.linalg.eigh(B)
+    order = np.argsort(evals)[::-1]
+    evals = evals[order][:n_components]
+    evecs = evecs[:, order][:, :n_components]
+    return evecs * np.sqrt(np.maximum(evals, 0.0)), evals
+
+def floyd_warshall(G):
+    D = G.copy()
+    n = D.shape[0]
+    for k in range(n):
+        D = np.minimum(D, D[:, [k]] + D[[k], :])
+    return D
+
+def simple_isomap(X, k=8):
+    D = pairwise_distances(X)
+    n = D.shape[0]
+    G = np.full((n, n), np.inf)
+    np.fill_diagonal(G, 0.0)
+    neighbors = np.argsort(D, axis=1)[:, 1:k+1]
+    for i in range(n):
+        G[i, neighbors[i]] = D[i, neighbors[i]]
+    G = np.minimum(G, G.T)
+    D_geo = floyd_warshall(G)
+    if not np.isfinite(D_geo).all():
+        raise ValueError("Neighborhood graph is disconnected; increase k.")
+    return classical_mds(D_geo, 2)[0]
+
+Z_iso = simple_isomap(X3, k=8)
+X_centered = X3 - X3.mean(axis=0)
+U, S, Vt = np.linalg.svd(X_centered, full_matrices=False)
+Z_pca = U[:, :2] * S[:2]
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+axes[0].scatter(Z_pca[:, 0], Z_pca[:, 1], c=t, s=18)
+axes[0].set_title("PCA")
+axes[1].scatter(Z_iso[:, 0], Z_iso[:, 1], c=t, s=18)
+axes[1].set_title("ISOMAP-style embedding")
+plt.show()
+```
+
+## 19.14 Python example: using scikit-learn
+
+```{python}
+#| label: ch19-sklearn-kpca-isomap
+#| fig-cap: "scikit-learn KernelPCA and Isomap examples."
+from sklearn.datasets import make_circles, make_swiss_roll
+from sklearn.decomposition import PCA, KernelPCA
+from sklearn.manifold import Isomap
+from sklearn.preprocessing import StandardScaler
+import matplotlib.pyplot as plt
+
+X_circ, y_circ = make_circles(n_samples=350, factor=0.45, noise=0.06, random_state=19)
+X_circ = StandardScaler().fit_transform(X_circ)
+
+pca = PCA(n_components=2).fit_transform(X_circ)
+kpca = KernelPCA(n_components=2, kernel="rbf", gamma=3.0).fit_transform(X_circ)
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+axes[0].scatter(pca[:, 0], pca[:, 1], c=y_circ, s=18)
+axes[0].set_title("PCA on circles")
+axes[1].scatter(kpca[:, 0], kpca[:, 1], c=y_circ, s=18)
+axes[1].set_title("RBF kernel PCA")
+plt.show()
+
+X_roll, t_roll = make_swiss_roll(n_samples=700, noise=0.10, random_state=19)
+X_roll = StandardScaler().fit_transform(X_roll)
+Z_iso = Isomap(n_neighbors=10, n_components=2).fit_transform(X_roll)
+
+plt.figure(figsize=(5, 4))
+plt.scatter(Z_iso[:, 0], Z_iso[:, 1], c=t_roll, s=12)
+plt.title("Isomap on Swiss roll")
+plt.show()
+```
+
+## 19.15 Practical diagnostics
+
+Nonlinear embeddings can be visually convincing but statistically fragile. Use diagnostics.
+
+### Stability
+
+Run the method under different random seeds, neighborhood sizes, and kernel parameters. If the scientific conclusion changes dramatically, do not overinterpret the plot.
+
+### Neighborhood preservation
+
+For visualization methods, measure how many high-dimensional nearest neighbors remain neighbors in the embedding. A simple score is trustworthiness.
+
+### Downstream validation
+
+If the embedding is used for prediction, compare:
+
+- raw features;
+- PCA features;
+- kernel PCA features;
+- supervised feature learning;
+- domain-specific features.
+
+### Interpretability
+
+PCA loadings are interpretable linear directions. Kernel PCA, t-SNE, and UMAP coordinates usually are not directly interpretable. Interpret neighborhoods and clusters carefully.
+
+::: {.callout-important}
+A nonlinear embedding is a visualization or feature representation, not proof of true clusters. Always check whether apparent clusters are stable under parameter changes and meaningful in the original variables.
+:::
+
+## 19.16 AI-assisted learning box
+
+::: {.ai-box}
+Use AI as a derivation checker and experimental assistant, not as an authority.
+
+**Prompt 1: kernel centering.**
+
+> I have a kernel matrix $K$ with entries $K_{ij}=k(x_i,x_j)$. Derive the formula for the centered kernel matrix $K_c=HKH$, where $H=I-\frac1n11^T$. Expand the $(i,j)$ entry and explain why row means become zero.
+
+**Prompt 2: kernel PCA coordinates.**
+
+> Starting from PCA in feature space, derive why the training coordinates of kernel PCA are $z_{im}=\sqrt{\gamma_m}u_{mi}$ when $K_cu_m=\gamma_m u_m$. Carefully state the normalization convention.
+
+**Prompt 3: debugging an embedding.**
+
+> My RBF kernel PCA embedding changes dramatically when I change $\gamma$. Give a checklist for diagnosing whether the issue is scaling, kernel bandwidth, centering, eigenvector sign flips, or overinterpretation.
+
+**Prompt 4: critical comparison.**
+
+> Compare PCA, kernel PCA, ISOMAP, t-SNE, and UMAP for a dataset sampled from a noisy curved surface. Which assumptions does each method make, and how can each fail?
+:::
+
+## 19.17 Exercises
+
+1. **Kernel centering.** Prove that if $K_c=HKH$, then $K_c\mathbf 1=0$.
+
+2. **Linear kernel PCA.** Show that kernel PCA with the linear kernel $k(x,z)=x^Tz$ gives the same principal subspace as ordinary PCA, up to the dual representation.
+
+3. **RBF bandwidth.** Explain what happens to the RBF Gram matrix as $\gamma\to 0$ and as $\gamma\to\infty$. What does this imply for kernel PCA?
+
+4. **Training coordinates.** Suppose $K_cu=\gamma u$ with $\|u\|=1$. Derive the feature-space principal vector $v$ and show that $\|v\|_{\mathcal H}=1$ when $\alpha=u/\sqrt{\gamma}$.
+
+5. **Out-of-sample formula.** Derive the centered kernel vector $\tilde k_*$ for a new point $x_*$.
+
+6. **MDS derivation.** Starting from $D_{ij}^2=B_{ii}+B_{jj}-2B_{ij}$, prove that $B=-\frac12HD^{(2)}H$ for centered points.
+
+7. **ISOMAP failure.** Construct an example where a $k$-nearest-neighbor graph creates a shortcut across a manifold. Explain how this changes the embedding.
+
+8. **Visualization ethics.** Explain why t-SNE and UMAP plots should not be used alone as evidence for biological or social categories.
+
+## 19.18 Mini project
+
+Choose one dataset with nonlinear geometry. Examples:
+
+- handwritten digits;
+- single-cell gene expression;
+- image features from a pretrained model;
+- chemical descriptors;
+- word or sentence embeddings;
+- synthetic circles, moons, or Swiss roll.
+
+Your project should include:
+
+1. PCA baseline.
+2. Kernel PCA with at least two kernels or two bandwidths.
+3. One manifold method such as ISOMAP, t-SNE, or UMAP.
+4. A stability analysis over parameters.
+5. A downstream task such as clustering or classification, if labels are available.
+6. A short explanation of what the nonlinear embedding reveals and what it does **not** prove.
+
+## 19.19 Chapter summary
+
+Kernel PCA extends PCA by performing PCA in an implicit feature space. The key object is the centered Gram matrix
+$$
+K_c=HKH.
+$$
+Eigenvectors of $K_c$ give nonlinear principal coordinates.
+
+Manifold learning methods approach the same goal from a geometric viewpoint. MDS reconstructs coordinates from distances; ISOMAP replaces Euclidean distances by graph shortest-path distances; LLE preserves local linear reconstruction; t-SNE and UMAP optimize neighborhood-based visualization objectives.
+
+The central lesson is that nonlinear embeddings are powerful but parameter-sensitive. They should be interpreted through the method's objective, stability checks, and domain knowledge.

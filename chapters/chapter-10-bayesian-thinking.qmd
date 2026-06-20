@@ -1,0 +1,951 @@
+---
+title: "Chapter 10. Bayesian Thinking for Machine Learning"
+---
+
+::: {.hero-box}
+**Part:** Bayesian and Probabilistic Machine Learning  
+**Chapter goal:** Bayesian machine learning treats unknown quantities as random variables, updates beliefs with data, and makes predictions and decisions under uncertainty. This chapter develops Bayes' rule, posterior inference, Bayes classifiers, credible intervals, posterior prediction, and Bayesian decision theory.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. State and use the sum rule, product rule, and Bayes' rule.
+2. Distinguish likelihood, prior, posterior, evidence, and posterior predictive distribution.
+3. Explain the difference between frequentist confidence intervals and Bayesian credible intervals.
+4. Derive the Bayes classifier for $0$-$1$ loss and for asymmetric misclassification costs.
+5. Compute posterior updates for a beta-binomial model.
+6. Interpret posterior mean, posterior variance, posterior mode, and posterior probability of a hypothesis.
+7. Use Bayesian decision theory to connect probabilities with actions and losses.
+8. Explain how Naive Bayes, ROC curves, calibration, and thresholding fit into Bayesian ML.
+9. Implement Bayesian updating and posterior prediction in Python.
+10. Use AI tools responsibly to check Bayes-rule calculations, diagnose prior sensitivity, and explain posterior uncertainty.
+
+::: {.note}
+This chapter follows the lecture-note sequence on Bayesian statistics: frequentist review, Bayes' rule, Bayes classifiers, Bayesian inference, Bayesian decision theory, conjugate priors, MAP versus MLE, ROC curves, and Bayesian model interpretation. Chapter 11 will continue with Bayesian regression, Bayesian logistic regression, Laplace approximation, and model selection.
+:::
+
+## 10.1 Why Bayesian thinking belongs in machine learning
+
+In earlier chapters, we usually estimated one best function
+$$
+\hat f : \mathcal X \to \mathcal Y.
+$$
+For example, ordinary least squares estimates one coefficient vector $\hat\beta$, logistic regression estimates one vector $\hat\beta$, and kernel smoothing estimates one curve $\hat f$.
+
+Bayesian machine learning asks a broader question:
+
+::: {.theory-box}
+**Bayesian viewpoint.** Instead of returning only one fitted object, represent uncertainty about unknown quantities by probability distributions and update those distributions after observing data.
+:::
+
+The unknown quantity might be:
+
+- a scalar parameter $\theta$ such as the probability that a coin lands heads;
+- a coefficient vector $\beta$ in a regression or classification model;
+- a missing label $Y_\ast$ for a new input $x_\ast$;
+- a latent variable $Z_i$ explaining an observation $x_i$;
+- an entire function $f$ in a Gaussian process model.
+
+The Bayesian workflow is:
+
+1. **Model:** specify a likelihood $p(\mathcal D\mid \theta)$.
+2. **Prior:** encode pre-data beliefs using $p(\theta)$.
+3. **Update:** compute the posterior $p(\theta\mid \mathcal D)$.
+4. **Predict:** compute $p(y_\ast\mid x_\ast,\mathcal D)$.
+5. **Decide:** choose an action minimizing posterior expected loss.
+
+The key formula is Bayes' rule:
+$$
+p(\theta\mid \mathcal D)
+=
+\frac{p(\mathcal D\mid \theta)p(\theta)}{p(\mathcal D)}.
+$$
+The denominator
+$$
+p(\mathcal D)=\int p(\mathcal D\mid \theta)p(\theta)\,d\theta
+$$
+is the **evidence** or **marginal likelihood**. It normalizes the posterior so that it integrates to $1$.
+
+::: {.callout-tip}
+A useful memory device is:
+$$
+\text{posterior}=\frac{\text{likelihood}\times \text{prior}}{\text{evidence}}.
+$$
+Or, up to proportionality,
+$$
+p(\theta\mid \mathcal D)\propto p(\mathcal D\mid \theta)p(\theta).
+$$
+:::
+
+## 10.2 Probability rules behind Bayes' rule
+
+Let $X$ and $Y$ be random variables. The two basic probability rules are:
+
+::: {.theory-box}
+**Sum rule.**
+$$
+p(x)=\sum_y p(x,y)
+$$
+for discrete $Y$, or
+$$
+p(x)=\int p(x,y)\,dy
+$$
+for continuous $Y$.
+
+**Product rule.**
+$$
+p(x,y)=p(y\mid x)p(x)=p(x\mid y)p(y).
+$$
+:::
+
+Combining the product rule in two ways gives Bayes' rule:
+$$
+p(y\mid x)=\frac{p(x\mid y)p(y)}{p(x)}.
+$$
+For a finite class variable $Y\in\{1,\dots,K\}$,
+$$
+p(Y=k\mid X=x)
+=
+\frac{p(x\mid Y=k)P(Y=k)}{\sum_{j=1}^K p(x\mid Y=j)P(Y=j)}.
+$$
+This is already a classification rule: posterior probability is proportional to class likelihood times class prior.
+
+## 10.3 Frequentist and Bayesian uncertainty
+
+A frequentist method treats the unknown parameter $\theta$ as fixed but unknown. Randomness comes from repeated samples. For example, a $95\%$ confidence interval procedure means that, over repeated samples, the constructed intervals cover the true value about $95\%$ of the time.
+
+A Bayesian method treats $\theta$ as an uncertain quantity and uses a posterior distribution. A $95\%$ credible interval $[a,b]$ satisfies
+$$
+P(a\le \theta\le b\mid \mathcal D)=0.95.
+$$
+This statement is conditional on the observed data and the chosen model/prior.
+
+::: {.comparison-box}
+| Concept | Frequentist | Bayesian |
+|---|---|---|
+| Parameter $\theta$ | Fixed unknown constant | Random/uncertain quantity |
+| Data $\mathcal D$ | Random before observation | Observed evidence |
+| Main object | Estimator and sampling distribution | Posterior distribution |
+| Interval | Confidence interval | Credible interval |
+| Regularization | Penalty term | Prior distribution |
+| Prediction | Plug-in estimate often used | Posterior predictive distribution |
+:::
+
+Neither view is automatically superior. The Bayesian view is especially natural when uncertainty quantification, prior information, sequential updating, or decision-making under asymmetric costs is important.
+
+## 10.4 Bayes' rule for diagnostic testing
+
+A classic example is diagnostic testing. Let
+$$
+D=1 \quad \text{mean disease present},
+$$
+and
+$$
+T=1 \quad \text{mean test positive}.
+$$
+The sensitivity and specificity are
+$$
+\operatorname{Sensitivity}=P(T=1\mid D=1),
+$$
+$$
+\operatorname{Specificity}=P(T=0\mid D=0).
+$$
+The prevalence is
+$$
+\pi=P(D=1).
+$$
+The posterior probability of disease after a positive test is
+$$
+P(D=1\mid T=1)
+=
+\frac{P(T=1\mid D=1)P(D=1)}
+{P(T=1\mid D=1)P(D=1)+P(T=1\mid D=0)P(D=0)}.
+$$
+Since
+$$
+P(T=1\mid D=0)=1-\operatorname{Specificity},
+$$
+we have
+$$
+P(D=1\mid T=1)
+=
+\frac{s\pi}{s\pi+(1-c)(1-\pi)},
+$$
+where $s$ is sensitivity and $c$ is specificity.
+
+::: {.warning}
+A highly accurate test can still have low positive predictive value when prevalence is small. This is the base-rate effect.
+:::
+
+## 10.5 Interactive module: sensitivity, specificity, and prevalence
+
+Use the sliders to see how the posterior probability $P(D=1\mid T=1)$ changes with prevalence, sensitivity, and specificity.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch10-med-prev">Prevalence $P(D=1)$:</label>
+  <input id="ch10-med-prev" type="range" min="0.001" max="0.30" step="0.001" value="0.010">
+  <span id="ch10-med-prev-value">0.010</span>
+</div>
+<div class="control-row">
+  <label for="ch10-med-sens">Sensitivity $P(T=1\mid D=1)$:</label>
+  <input id="ch10-med-sens" type="range" min="0.50" max="0.999" step="0.001" value="0.875">
+  <span id="ch10-med-sens-value">0.875</span>
+</div>
+<div class="control-row">
+  <label for="ch10-med-spec">Specificity $P(T=0\mid D=0)$:</label>
+  <input id="ch10-med-spec" type="range" min="0.50" max="0.999" step="0.001" value="0.975">
+  <span id="ch10-med-spec-value">0.975</span>
+</div>
+<div id="ch10-medical-demo" class="plotly-demo"></div>
+<div id="ch10-medical-summary" class="small-note"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh10MedicalDemo({
+    plotId: "ch10-medical-demo",
+    summaryId: "ch10-medical-summary",
+    prevalenceId: "ch10-med-prev",
+    prevalenceValueId: "ch10-med-prev-value",
+    sensitivityId: "ch10-med-sens",
+    sensitivityValueId: "ch10-med-sens-value",
+    specificityId: "ch10-med-spec",
+    specificityValueId: "ch10-med-spec-value"
+  });
+});
+</script>
+:::
+
+The default values match the lecture-note style example:
+$$
+P(D=1)=0.01,
+\qquad
+P(T=1\mid D=1)=0.875,
+\qquad
+P(T=0\mid D=0)=0.975.
+$$
+Then
+$$
+P(D=1\mid T=1)
+=
+\frac{0.875(0.01)}{0.875(0.01)+0.025(0.99)}
+\approx 0.26.
+$$
+
+## 10.6 Bayesian inference for a coin: beta-binomial model
+
+Suppose a coin lands heads with unknown probability $\theta$. We flip the coin $n$ times and observe $x$ heads. The likelihood is binomial:
+$$
+P(x\mid n,\theta)
+=\binom{n}{x}\theta^x(1-\theta)^{n-x}.
+$$
+A convenient prior for $\theta$ is the beta distribution:
+$$
+\theta\sim \operatorname{Beta}(\alpha,\beta),
+$$
+with density
+$$
+p(\theta\mid \alpha,\beta)
+=
+\frac{1}{B(\alpha,\beta)}\theta^{\alpha-1}(1-\theta)^{\beta-1},
+\qquad 0<\theta<1.
+$$
+The posterior is
+$$
+p(\theta\mid x,n,\alpha,\beta)
+\propto
+\theta^x(1-\theta)^{n-x}\theta^{\alpha-1}(1-\theta)^{\beta-1}.
+$$
+Collecting powers gives
+$$
+p(\theta\mid x,n,\alpha,\beta)
+\propto
+\theta^{\alpha+x-1}(1-\theta)^{\beta+n-x-1}.
+$$
+Therefore
+$$
+\theta\mid x,n,\alpha,\beta
+\sim
+\operatorname{Beta}(\alpha+x,\beta+n-x).
+$$
+
+::: {.theory-box}
+**Conjugacy.** A prior is conjugate to a likelihood if the posterior belongs to the same distributional family as the prior. The beta prior is conjugate to the binomial likelihood.
+:::
+
+The posterior mean is
+$$
+E[\theta\mid \mathcal D]
+=
+\frac{\alpha+x}{\alpha+\beta+n}.
+$$
+The posterior variance is
+$$
+\operatorname{Var}(\theta\mid\mathcal D)
+=
+\frac{(\alpha+x)(\beta+n-x)}{(\alpha+\beta+n)^2(\alpha+\beta+n+1)}.
+$$
+When $\alpha,\beta>1$, the posterior mode is
+$$
+\operatorname{mode}(\theta\mid\mathcal D)
+=
+\frac{\alpha+x-1}{\alpha+\beta+n-2}.
+$$
+The parameters $\alpha$ and $\beta$ behave like pseudocounts: $\alpha-1$ prior heads and $\beta-1$ prior tails in the mode interpretation, or $\alpha$ and $\beta$ effective counts in the mean formula.
+
+## 10.7 Interactive module: beta-binomial updating
+
+Adjust the prior and the observed heads/tails. The plot shows the prior and posterior densities.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch10-beta-alpha">Prior $\alpha$:</label>
+  <input id="ch10-beta-alpha" type="range" min="1" max="30" step="1" value="3">
+  <span id="ch10-beta-alpha-value">3</span>
+</div>
+<div class="control-row">
+  <label for="ch10-beta-beta">Prior $\beta$:</label>
+  <input id="ch10-beta-beta" type="range" min="1" max="30" step="1" value="5">
+  <span id="ch10-beta-beta-value">5</span>
+</div>
+<div class="control-row">
+  <label for="ch10-beta-heads">Observed heads $x$:</label>
+  <input id="ch10-beta-heads" type="range" min="0" max="80" step="1" value="5">
+  <span id="ch10-beta-heads-value">5</span>
+</div>
+<div class="control-row">
+  <label for="ch10-beta-tails">Observed tails $n-x$:</label>
+  <input id="ch10-beta-tails" type="range" min="0" max="80" step="1" value="1">
+  <span id="ch10-beta-tails-value">1</span>
+</div>
+<div id="ch10-beta-demo" class="plotly-demo"></div>
+<div id="ch10-beta-summary" class="small-note"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh10BetaBinomialDemo({
+    plotId: "ch10-beta-demo",
+    summaryId: "ch10-beta-summary",
+    alphaId: "ch10-beta-alpha",
+    alphaValueId: "ch10-beta-alpha-value",
+    betaId: "ch10-beta-beta",
+    betaValueId: "ch10-beta-beta-value",
+    headsId: "ch10-beta-heads",
+    headsValueId: "ch10-beta-heads-value",
+    tailsId: "ch10-beta-tails",
+    tailsValueId: "ch10-beta-tails-value"
+  });
+});
+</script>
+:::
+
+A key lesson is that prior influence is strongest when the dataset is small. As $n$ grows, the posterior becomes increasingly concentrated near the empirical frequency $x/n$, provided the prior is not overwhelmingly strong.
+
+## 10.8 Posterior predictive distribution
+
+The posterior distribution describes uncertainty about $\theta$. For machine learning, we usually need predictions for new observations.
+
+Suppose we will flip the coin once more and observe $Y_\ast\in\{0,1\}$. Conditional on $\theta$,
+$$
+Y_\ast\mid \theta \sim \operatorname{Bernoulli}(\theta).
+$$
+The posterior predictive probability of heads is
+$$
+P(Y_\ast=1\mid \mathcal D)
+=
+\int P(Y_\ast=1\mid \theta)p(\theta\mid \mathcal D)\,d\theta
+=
+\int \theta p(\theta\mid \mathcal D)\,d\theta.
+$$
+Therefore
+$$
+P(Y_\ast=1\mid \mathcal D)=E[\theta\mid\mathcal D].
+$$
+For the beta-binomial model,
+$$
+P(Y_\ast=1\mid \mathcal D)
+=
+\frac{\alpha+x}{\alpha+\beta+n}.
+$$
+
+::: {.callout-tip}
+Prediction should average over posterior uncertainty. A plug-in prediction uses one estimate $\hat\theta$; a Bayesian predictive distribution integrates over $\theta$.
+:::
+
+For $m$ future flips and $r$ future heads, the posterior predictive distribution is beta-binomial:
+$$
+P(R=r\mid \mathcal D)
+=
+\binom{m}{r}
+\frac{B(\alpha+x+r,\beta+n-x+m-r)}{B(\alpha+x,\beta+n-x)}.
+$$
+
+## 10.9 Bayes classifier under $0$-$1$ loss
+
+Now consider classification. Let $Y\in\{1,\dots,K\}$ be a class label and $X\in\mathcal X$ be features. The posterior class probability is
+$$
+P(Y=k\mid X=x)
+=
+\frac{p(x\mid Y=k)P(Y=k)}{\sum_{j=1}^K p(x\mid Y=j)P(Y=j)}.
+$$
+Under ordinary $0$-$1$ loss,
+$$
+L(\hat y,y)=I(\hat y\ne y),
+$$
+the optimal classifier is
+$$
+h^\ast(x)=\arg\max_{k\in\{1,\dots,K\}}P(Y=k\mid X=x).
+$$
+This is called the **Bayes classifier**. Its error rate is the **Bayes error**, the smallest possible classification error under the true data-generating distribution.
+
+For binary classification, let
+$$
+\eta(x)=P(Y=1\mid X=x).
+$$
+The Bayes classifier is
+$$
+h^\ast(x)=
+\begin{cases}
+1, & \eta(x)\ge 1/2,\\
+0, & \eta(x)<1/2.
+\end{cases}
+$$
+
+::: {.theory-box}
+**Bayes decision boundary.** In binary classification with equal misclassification costs, the decision boundary is the set of points where
+$$
+P(Y=1\mid X=x)=P(Y=0\mid X=x)=1/2.
+$$
+:::
+
+## 10.10 Interactive module: prior probabilities and Bayes classification
+
+The plot below uses a one-dimensional two-class Gaussian example. The class prior changes the posterior and can move the Bayes decision boundary.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch10-clf-prior">Class prior $P(Y=1)$:</label>
+  <input id="ch10-clf-prior" type="range" min="0.05" max="0.95" step="0.01" value="0.50">
+  <span id="ch10-clf-prior-value">0.50</span>
+</div>
+<div class="control-row">
+  <label for="ch10-clf-sep">Class separation:</label>
+  <input id="ch10-clf-sep" type="range" min="0.50" max="4.00" step="0.05" value="2.20">
+  <span id="ch10-clf-sep-value">2.20</span>
+</div>
+<div id="ch10-classifier-demo" class="plotly-demo"></div>
+<div id="ch10-classifier-summary" class="small-note"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh10ClassifierDemo({
+    plotId: "ch10-classifier-demo",
+    summaryId: "ch10-classifier-summary",
+    priorId: "ch10-clf-prior",
+    priorValueId: "ch10-clf-prior-value",
+    separationId: "ch10-clf-sep",
+    separationValueId: "ch10-clf-sep-value"
+  });
+});
+</script>
+:::
+
+This example is intentionally simple, but it illustrates a general principle: a classifier is not determined by class-conditional likelihoods alone. Priors matter.
+
+## 10.11 Naive Bayes as a probabilistic classifier
+
+Naive Bayes is one of the simplest Bayesian classifiers. Suppose
+$$
+X=(X_1,\dots,X_d)
+$$
+and $Y\in\{1,\dots,K\}$. By Bayes' rule,
+$$
+P(Y=k\mid X=x)
+\propto p(x\mid Y=k)P(Y=k).
+$$
+Naive Bayes assumes conditional independence of features given the class:
+$$
+p(x\mid Y=k)=\prod_{j=1}^d p(x_j\mid Y=k).
+$$
+Thus
+$$
+P(Y=k\mid X=x)
+\propto
+P(Y=k)\prod_{j=1}^d p(x_j\mid Y=k).
+$$
+Taking logarithms gives the score
+$$
+s_k(x)=\log P(Y=k)+\sum_{j=1}^d \log p(x_j\mid Y=k).
+$$
+The Naive Bayes classifier predicts
+$$
+\hat y=\arg\max_k s_k(x).
+$$
+
+::: {.warning}
+The conditional independence assumption is usually false in real data. Naive Bayes can still work well because classification only needs the correct ordering of class scores, not a perfect model of the joint distribution.
+:::
+
+Common versions include:
+
+- **Bernoulli Naive Bayes** for binary features.
+- **Multinomial Naive Bayes** for count features, such as word counts.
+- **Gaussian Naive Bayes** for continuous features.
+
+## 10.12 Bayesian decision theory
+
+A posterior probability is not yet an action. To decide, we need a loss function.
+
+Let $a\in\mathcal A$ be an action and $\theta$ an unknown state. The loss function is
+$$
+L(a,\theta).
+$$
+After observing data $\mathcal D$, the posterior expected loss is
+$$
+\rho(a\mid\mathcal D)=E[L(a,\theta)\mid\mathcal D]
+=\int L(a,\theta)p(\theta\mid\mathcal D)\,d\theta.
+$$
+A Bayes action is
+$$
+a^\ast=\arg\min_{a\in\mathcal A}\rho(a\mid\mathcal D).
+$$
+
+For binary classification, suppose we choose either $\hat y=1$ or $\hat y=0$. Let
+$$
+C_{10}=\text{cost of predicting 1 when true class is 0},
+$$
+$$
+C_{01}=\text{cost of predicting 0 when true class is 1}.
+$$
+Let $\eta(x)=P(Y=1\mid X=x)$. The posterior risk of predicting $1$ is
+$$
+R(1\mid x)=C_{10}P(Y=0\mid X=x)=C_{10}(1-\eta(x)).
+$$
+The posterior risk of predicting $0$ is
+$$
+R(0\mid x)=C_{01}P(Y=1\mid X=x)=C_{01}\eta(x).
+$$
+Predict $1$ if
+$$
+C_{10}(1-\eta(x))\le C_{01}\eta(x).
+$$
+Equivalently,
+$$
+\eta(x)\ge \frac{C_{10}}{C_{10}+C_{01}}.
+$$
+
+::: {.theory-box}
+**Asymmetric-cost threshold.** For binary classification, the Bayes decision threshold is
+$$
+\tau=\frac{C_{10}}{C_{10}+C_{01}}.
+$$
+If false negatives are much more costly than false positives, then $C_{01}$ is large and $\tau$ becomes small. The model predicts the positive class more easily.
+:::
+
+## 10.13 Interactive module: loss functions and classification thresholds
+
+Move the false-positive and false-negative costs. The threshold changes automatically.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch10-decision-fp">Cost of false positive $C_{10}$:</label>
+  <input id="ch10-decision-fp" type="range" min="1" max="20" step="1" value="1">
+  <span id="ch10-decision-fp-value">1</span>
+</div>
+<div class="control-row">
+  <label for="ch10-decision-fn">Cost of false negative $C_{01}$:</label>
+  <input id="ch10-decision-fn" type="range" min="1" max="20" step="1" value="5">
+  <span id="ch10-decision-fn-value">5</span>
+</div>
+<div id="ch10-decision-demo" class="plotly-demo"></div>
+<div id="ch10-decision-summary" class="small-note"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh10DecisionDemo({
+    plotId: "ch10-decision-demo",
+    summaryId: "ch10-decision-summary",
+    costFPId: "ch10-decision-fp",
+    costFPValueId: "ch10-decision-fp-value",
+    costFNId: "ch10-decision-fn",
+    costFNValueId: "ch10-decision-fn-value"
+  });
+});
+</script>
+:::
+
+This is a useful connection to applied ML evaluation. A model that outputs calibrated probabilities can be paired with different thresholds for different applications.
+
+## 10.14 ROC curves, AUC, and Bayesian scores
+
+A binary probabilistic classifier often produces a score
+$$
+s(x)\approx P(Y=1\mid X=x).
+$$
+Choosing a threshold $\tau$ gives a classifier:
+$$
+\hat y_\tau(x)=I(s(x)\ge \tau).
+$$
+As $\tau$ changes, we obtain different true-positive and false-positive rates:
+$$
+\operatorname{TPR}(\tau)=P(s(X)\ge \tau\mid Y=1),
+$$
+$$
+\operatorname{FPR}(\tau)=P(s(X)\ge \tau\mid Y=0).
+$$
+The ROC curve plots TPR versus FPR over thresholds. AUC summarizes ranking performance.
+
+::: {.note}
+ROC/AUC measures ranking quality, not necessarily probability calibration. Bayesian decision-making needs calibrated posterior probabilities when the threshold is tied to costs.
+:::
+
+Calibration asks whether, among observations assigned probability about $0.8$, about $80\%$ are actually positive. Calibration is important when model outputs are used as probabilities rather than just scores.
+
+## 10.15 MAP estimation and the connection to regularization
+
+The posterior distribution is the full Bayesian answer:
+$$
+p(\theta\mid\mathcal D).
+$$
+Sometimes we summarize it by its mode, the maximum a posteriori estimate:
+$$
+\hat\theta_{\text{MAP}}
+=
+\arg\max_\theta p(\theta\mid \mathcal D).
+$$
+Using Bayes' rule,
+$$
+\hat\theta_{\text{MAP}}
+=
+\arg\max_\theta p(\mathcal D\mid \theta)p(\theta),
+$$
+or
+$$
+\hat\theta_{\text{MAP}}
+=
+\arg\max_\theta
+\left\{\log p(\mathcal D\mid \theta)+\log p(\theta)\right\}.
+$$
+By contrast, maximum likelihood estimation is
+$$
+\hat\theta_{\text{MLE}}
+=
+\arg\max_\theta \log p(\mathcal D\mid \theta).
+$$
+Thus MAP adds a prior penalty. For example, a Gaussian prior
+$$
+\beta\sim N(0,\tau^2 I)
+$$
+adds
+$$
+\log p(\beta)=\text{constant}-\frac{1}{2\tau^2}\|\beta\|_2^2.
+$$
+The MAP problem becomes an $\ell_2$-penalized objective, which is the Bayesian interpretation of ridge-style regularization.
+
+::: {.warning}
+MAP is often useful, but it is not the same as full Bayesian inference. MAP returns one point; the posterior distribution captures uncertainty.
+:::
+
+Chapter 11 will develop this connection in detail for linear regression, ridge, lasso-like priors, logistic regression, and Laplace approximation.
+
+## 10.16 Prior sensitivity and model criticism
+
+The prior matters most when data are limited, noisy, or weakly informative. A responsible Bayesian analysis often includes prior sensitivity checks.
+
+Important questions include:
+
+1. Does the posterior change substantially under reasonable alternative priors?
+2. Does the prior put mass on plausible parameter values?
+3. Does the posterior predictive distribution reproduce important features of the observed data?
+4. Does the likelihood model reflect the data collection process?
+5. Are decisions robust under alternative loss functions?
+
+Posterior predictive checking uses replicated data
+$$
+\tilde{\mathcal D}\sim p(\tilde{\mathcal D}\mid \mathcal D)
+$$
+and compares it with the observed data. If the model cannot generate data resembling the observed data, then the model may be misspecified.
+
+## 10.17 Python example: Bayes' rule for diagnostic testing
+
+```{python}
+import numpy as np
+
+def posterior_disease_given_positive(prevalence, sensitivity, specificity):
+    p_d = prevalence
+    p_not_d = 1 - prevalence
+    p_pos_given_d = sensitivity
+    p_pos_given_not_d = 1 - specificity
+    numerator = p_pos_given_d * p_d
+    denominator = numerator + p_pos_given_not_d * p_not_d
+    return numerator / denominator
+
+prevalence = 0.01
+sensitivity = 0.875
+specificity = 0.975
+
+ppv = posterior_disease_given_positive(prevalence, sensitivity, specificity)
+print(f"P(D=1 | T=1) = {ppv:.3f}")
+```
+
+A compact way to compute this for many prevalences:
+
+```{python}
+prevalences = np.linspace(0.001, 0.30, 10)
+ppv_values = [posterior_disease_given_positive(p, sensitivity, specificity)
+              for p in prevalences]
+
+for p, ppv in zip(prevalences, ppv_values):
+    print(f"prevalence={p:0.3f}, posterior after positive test={ppv:0.3f}")
+```
+
+## 10.18 Python example: beta-binomial posterior
+
+```{python}
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.stats import beta
+
+alpha, beta_prior = 3, 5
+heads, tails = 5, 1
+
+alpha_post = alpha + heads
+beta_post = beta_prior + tails
+
+theta = np.linspace(0.001, 0.999, 500)
+prior_pdf = beta.pdf(theta, alpha, beta_prior)
+posterior_pdf = beta.pdf(theta, alpha_post, beta_post)
+
+posterior_mean = alpha_post / (alpha_post + beta_post)
+posterior_var = (alpha_post * beta_post) / ((alpha_post + beta_post)**2 * (alpha_post + beta_post + 1))
+
+print("posterior alpha:", alpha_post)
+print("posterior beta:", beta_post)
+print("posterior mean:", posterior_mean)
+print("posterior variance:", posterior_var)
+
+plt.figure(figsize=(7, 4))
+plt.plot(theta, prior_pdf, label="prior")
+plt.plot(theta, posterior_pdf, label="posterior")
+plt.axvline(posterior_mean, linestyle="--", label="posterior mean")
+plt.xlabel(r"$\theta$")
+plt.ylabel("density")
+plt.title("Beta-binomial Bayesian updating")
+plt.legend()
+plt.show()
+```
+
+The posterior probability that the coin is biased toward heads is
+$$
+P(\theta>1/2\mid\mathcal D).
+$$
+
+```{python}
+prob_heads_bias = 1 - beta.cdf(0.5, alpha_post, beta_post)
+print(f"P(theta > 0.5 | data) = {prob_heads_bias:.3f}")
+```
+
+A central $95\%$ credible interval is:
+
+```{python}
+credible_interval = beta.ppf([0.025, 0.975], alpha_post, beta_post)
+credible_interval
+```
+
+## 10.19 Python example: Bayes classifier for Gaussian class-conditionals
+
+Assume
+$$
+X\mid Y=0\sim N(\mu_0,\sigma^2),
+\qquad
+X\mid Y=1\sim N(\mu_1,\sigma^2),
+$$
+with priors
+$$
+P(Y=1)=\pi,
+\qquad P(Y=0)=1-\pi.
+$$
+The posterior probability is
+$$
+P(Y=1\mid X=x)
+=\frac{\pi\phi(x;\mu_1,\sigma^2)}{\pi\phi(x;\mu_1,\sigma^2)+(1-\pi)\phi(x;\mu_0,\sigma^2)}.
+$$
+
+```{python}
+from scipy.stats import norm
+
+mu0, mu1, sigma = -1.0, 1.0, 1.0
+prior1 = 0.30
+prior0 = 1 - prior1
+
+x_grid = np.linspace(-5, 5, 600)
+lik0 = norm.pdf(x_grid, mu0, sigma)
+lik1 = norm.pdf(x_grid, mu1, sigma)
+posterior1 = prior1 * lik1 / (prior1 * lik1 + prior0 * lik0)
+
+plt.figure(figsize=(7, 4))
+plt.plot(x_grid, posterior1, label=r"$P(Y=1\mid X=x)$")
+plt.axhline(0.5, linestyle="--", label="0.5 threshold")
+plt.xlabel("x")
+plt.ylabel("posterior probability")
+plt.title("Posterior probability for a Gaussian Bayes classifier")
+plt.legend()
+plt.show()
+```
+
+To predict using asymmetric costs:
+
+```{python}
+C_false_positive = 1
+C_false_negative = 5
+threshold = C_false_positive / (C_false_positive + C_false_negative)
+
+pred = (posterior1 >= threshold).astype(int)
+print("Bayes threshold:", threshold)
+print("First ten predictions:", pred[:10])
+```
+
+## 10.20 Python example: Gaussian Naive Bayes from scratch
+
+```{python}
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score, confusion_matrix
+
+iris = load_iris()
+X = iris.data
+y = iris.target
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.30, random_state=42, stratify=y
+)
+
+classes = np.unique(y_train)
+priors = {}
+means = {}
+vars_ = {}
+
+for k in classes:
+    Xk = X_train[y_train == k]
+    priors[k] = len(Xk) / len(X_train)
+    means[k] = Xk.mean(axis=0)
+    vars_[k] = Xk.var(axis=0) + 1e-6
+
+def log_gaussian_density(x, mean, var):
+    return -0.5 * np.sum(np.log(2 * np.pi * var) + (x - mean)**2 / var)
+
+def predict_one(x):
+    scores = []
+    for k in classes:
+        score = np.log(priors[k]) + log_gaussian_density(x, means[k], vars_[k])
+        scores.append(score)
+    return classes[int(np.argmax(scores))]
+
+y_pred = np.array([predict_one(x) for x in X_test])
+
+print("accuracy:", accuracy_score(y_test, y_pred))
+print(confusion_matrix(y_test, y_pred))
+```
+
+Compare with scikit-learn:
+
+```{python}
+from sklearn.naive_bayes import GaussianNB
+
+model = GaussianNB()
+model.fit(X_train, y_train)
+y_pred_sklearn = model.predict(X_test)
+print("sklearn accuracy:", accuracy_score(y_test, y_pred_sklearn))
+```
+
+## 10.21 AI-assisted learning activities
+
+::: {.ai-box}
+**AI prompt: Bayes-rule calculator**
+
+I have a test with sensitivity $s$, specificity $c$, and prevalence $\pi$. Derive $P(D=1\mid T=1)$ symbolically and then compute it for $s=0.875$, $c=0.975$, and $\pi=0.01$. Show every probability in the denominator and explain the base-rate effect.
+:::
+
+::: {.ai-box}
+**AI prompt: conjugacy checker**
+
+Explain why the beta prior is conjugate to the binomial likelihood. Start from the binomial likelihood and beta prior, multiply them, collect powers of $\theta$ and $1-\theta$, and identify the posterior parameters.
+:::
+
+::: {.ai-box}
+**AI prompt: decision theory**
+
+For binary classification, suppose the false-positive cost is $C_{10}$ and the false-negative cost is $C_{01}$. Derive the posterior-probability threshold for predicting class $1$. Then interpret the result when $C_{01}\gg C_{10}$.
+:::
+
+::: {.ai-box}
+**AI prompt: critique a Bayesian analysis**
+
+A student reports only the MAP estimate from a Bayesian model and says this is the posterior. Identify the mistake. Explain the difference between a posterior distribution, posterior mean, posterior mode, MAP estimate, credible interval, and posterior predictive distribution.
+:::
+
+## 10.22 Responsible use of AI in Bayesian modeling
+
+AI tools are useful for symbolic derivations and simulation code, but Bayesian reasoning is vulnerable to subtle mistakes. In this chapter, ask AI to help with:
+
+- identifying likelihood, prior, posterior, and evidence;
+- checking algebraic proportionality in posterior derivations;
+- writing simulation code for prior predictive and posterior predictive checks;
+- explaining how the decision threshold changes with the loss function.
+
+Do not use AI output without checking:
+
+- whether it confused $P(A\mid B)$ with $P(B\mid A)$;
+- whether it ignored the denominator in Bayes' rule;
+- whether it interpreted a confidence interval as a credible interval;
+- whether it treated a MAP estimate as the full posterior;
+- whether it used an improper or unreasonable prior without explanation.
+
+## 10.23 Exercises
+
+1. **Diagnostic testing.** Derive $P(D=1\mid T=0)$ in terms of prevalence, sensitivity, and specificity. Compute it when $P(D=1)=0.01$, sensitivity is $0.875$, and specificity is $0.975$.
+
+2. **Base-rate effect.** Suppose sensitivity and specificity are both $0.99$. Compute $P(D=1\mid T=1)$ for prevalence $0.001$, $0.01$, $0.10$, and $0.50$. Explain the pattern.
+
+3. **Beta-binomial update.** Let $\theta\sim\operatorname{Beta}(2,8)$ and suppose $x=12$ heads are observed in $n=20$ flips. Derive the posterior distribution, posterior mean, posterior variance, and posterior probability $P(\theta>0.5\mid\mathcal D)$.
+
+4. **Prior sensitivity.** Repeat Exercise 3 with priors $\operatorname{Beta}(1,1)$, $\operatorname{Beta}(10,10)$, and $\operatorname{Beta}(2,8)$. Which posterior is most influenced by the prior? Why?
+
+5. **Bayes classifier.** For two classes with $X\mid Y=0\sim N(-1,1)$, $X\mid Y=1\sim N(1,1)$, and $P(Y=1)=0.2$, derive the equation for the decision boundary under equal costs.
+
+6. **Asymmetric cost.** In a medical screening application, false negatives cost $20$ and false positives cost $1$. What posterior threshold should be used to predict positive? Explain why this threshold is lower than $0.5$.
+
+7. **Naive Bayes.** Derive the log-score formula for multinomial Naive Bayes. Explain why logarithms are used in computation.
+
+8. **Calibration.** Explain the difference between a classifier with high AUC and a classifier with well-calibrated probabilities. Give an example where AUC is high but calibration is poor.
+
+9. **MAP and prior penalty.** Show that a Gaussian prior on a regression coefficient vector produces an $\ell_2$ penalty in MAP estimation.
+
+10. **Posterior predictive.** For a beta-binomial model, derive the posterior predictive probability of observing heads on the next flip.
+
+## 10.24 Mini-project: Bayesian diagnostic classifier
+
+Choose a binary classification dataset, such as a medical-risk, fraud, loan-default, or synthetic two-class dataset.
+
+Your project should include:
+
+1. Fit a probabilistic classifier such as logistic regression, Gaussian Naive Bayes, or calibrated random forest.
+2. Estimate posterior-like class probabilities $\hat P(Y=1\mid X=x)$.
+3. Choose at least three decision thresholds: $0.5$, an ROC-informed threshold, and a cost-sensitive Bayes threshold.
+4. Compare accuracy, precision, recall, F1 score, ROC/AUC, and calibration.
+5. Write a short section explaining how the decision would change under different false-positive and false-negative costs.
+6. Use AI to critique your threshold choice, then verify the critique mathematically.
+
+## 10.25 Chapter summary
+
+Bayesian thinking changes machine learning from point estimation to uncertainty-aware inference and decision-making. The core formula is
+$$
+p(\theta\mid\mathcal D)
+=
+\frac{p(\mathcal D\mid\theta)p(\theta)}{p(\mathcal D)}.
+$$
+This formula underlies diagnostic testing, Bayesian classifiers, conjugate prior updating, credible intervals, posterior predictive distributions, MAP estimation, and cost-sensitive decisions. The essential habit is to separate **belief updating** from **decision-making**: posterior probabilities describe uncertainty, while loss functions determine actions.
+
+In the next chapter, we will apply these ideas to regression models, regularization, Bayesian logistic regression, Laplace approximation, and Bayesian model selection.
+
+## References
+
+The presentation in this chapter is aligned with the Bayesian statistics section of the course notes and standard treatments in @bishop2006pattern, @murphy2012probabilistic, @murphy2022probabilistic, and @hastie2009elements.

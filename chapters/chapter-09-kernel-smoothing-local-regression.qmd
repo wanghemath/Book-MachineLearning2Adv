@@ -1,0 +1,830 @@
+---
+title: "Chapter 9. Kernel Smoothing and Local Polynomial Regression"
+---
+
+::: {.hero-box}
+**Part:** Generalized Linear and Additive Models  
+**Chapter goal:** Kernel smoothing estimates an unknown regression function by fitting simple local models near each query point. The key ideas are locality, weighting, bandwidth selection, and the bias-variance trade-off for nonparametric regression.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain why kernel smoothing is a nonparametric regression method and why it differs from RKHS/kernel-trick methods.
+2. Define nearest-neighbor smoothers, fixed-bandwidth kernel smoothers, and adaptive-bandwidth smoothers.
+3. Derive the Nadaraya-Watson kernel-weighted average estimator.
+4. Compare common kernels such as uniform, Epanechnikov, tri-cube, and Gaussian kernels.
+5. Explain how bandwidth controls model complexity, bias, variance, and effective degrees of freedom.
+6. Derive local constant, local linear, and local polynomial regression as weighted least-squares estimators.
+7. Explain boundary bias and why local linear regression improves over local constant smoothing near the boundary.
+8. Use cross-validation to choose the bandwidth.
+9. Implement kernel smoothers from scratch in Python and compare them with splines and GAMs.
+10. Use AI tools responsibly to generate code, check formulas, and diagnose smoothing failures.
+
+::: {.note}
+This chapter follows the lecture-note sequence on kernel smoothing methods: nearest-neighbor smoothing, Nadaraya-Watson estimation, Epanechnikov and Gaussian kernels, bandwidth choice, local polynomial regression, and automatic kernel carpentry.
+:::
+
+## 9.1 From global models to local models
+
+In Chapters 7 and 8, we used basis expansions and additive smooth functions. Those methods are still global in an important sense: after choosing a spline basis, we estimate one set of coefficients and then use that same fitted function everywhere.
+
+Kernel smoothing takes a different view. At each query point $x_0$, we fit a very simple model using mostly the observations near $x_0$. The fitted value changes as $x_0$ moves.
+
+Suppose we observe
+$$
+\mathcal D=\{(x_i,y_i)\}_{i=1}^n,
+\qquad x_i\in \mathbb R,
+\qquad y_i\in \mathbb R.
+$$
+A standard nonparametric regression model is
+$$
+Y=f(X)+\varepsilon,
+\qquad E[\varepsilon\mid X]=0,
+\qquad \operatorname{Var}(\varepsilon\mid X)=\sigma^2(X).
+$$
+The target regression function is
+$$
+f(x)=E[Y\mid X=x].
+$$
+The difficulty is that $f$ is not assumed to be linear, polynomial, or additive. Kernel smoothing estimates $f(x_0)$ by averaging nearby responses with weights that decay with distance from $x_0$.
+
+::: {.theory-box}
+**Locality principle.** If $f$ is smooth, then for $x_i$ close to $x_0$,
+$$
+f(x_i)\approx f(x_0).
+$$
+Thus nearby observations should carry more information about $f(x_0)$ than distant observations.
+:::
+
+This is similar to $k$-nearest neighbors, but with smoother weighting. In $k$-NN regression, the estimate is
+$$
+\hat f_k(x_0)=\frac{1}{k}\sum_{x_i\in N_k(x_0)}y_i,
+$$
+where $N_k(x_0)$ is the set of $k$ nearest training points to $x_0$. This is local, but the resulting curve can be discontinuous because the neighbor set changes abruptly as $x_0$ moves.
+
+Kernel smoothing replaces this hard neighbor selection by continuous weights.
+
+## 9.2 Kernel functions
+
+A one-dimensional kernel is a function
+$$
+K:\mathbb R\to \mathbb R
+$$
+used to assign weights according to standardized distance.
+
+::: {.theory-box}
+**Kernel function.** A typical smoothing kernel satisfies:
+
+1. $K(u)\ge 0$ for all $u$,
+2. $K(u)=K(-u)$,
+3. $\int_{-\infty}^{\infty}K(u)\,du=1$.
+
+For regression smoothing, the normalization condition is convenient but not always essential, because the final estimator normalizes the weights.
+:::
+
+The bandwidth $h>0$ rescales the distance:
+$$
+K_h(x_0,x_i)=K\left(\frac{x_i-x_0}{h}\right).
+$$
+Small $h$ means only very nearby observations receive large weight. Large $h$ means many observations contribute.
+
+Common kernels include:
+
+| Kernel | Formula | Support | Comments |
+|---|---|---|---|
+| Uniform | $K(u)=\frac12 I(|u|\le 1)$ | Compact | Hard local averaging |
+| Epanechnikov | $K(u)=\frac34(1-u^2)I(|u|\le 1)$ | Compact | Quadratic, efficient, popular |
+| Tri-cube | $K(u)=(1-|u|^3)^3 I(|u|\le 1)$ | Compact | Used in LOESS/LOWESS-style smoothing |
+| Gaussian | $K(u)=\frac{1}{\sqrt{2\pi}}e^{-u^2/2}$ | Infinite | Smooth, all observations get nonzero weight |
+
+::: {.note}
+The phrase **kernel smoothing** in this chapter is not the same as the **kernel trick** or **RKHS kernel methods** developed later. Here the kernel is a local weighting function. Later, a kernel will represent an inner product in a feature space.
+:::
+
+## 9.3 Interactive module: bandwidth and local weights
+
+The module below shows how the bandwidth changes the smooth estimate. The vertical dashed line marks a query point $x_0$. The weight curve shows which observations are influential for estimating $f(x_0)$.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch09-bandwidth-h">Bandwidth $h$:</label>
+  <input id="ch09-bandwidth-h" type="range" min="0.05" max="0.80" step="0.01" value="0.22">
+  <span id="ch09-bandwidth-h-value">0.22</span>
+</div>
+<div class="control-row">
+  <label for="ch09-bandwidth-x0">Query point $x_0$:</label>
+  <input id="ch09-bandwidth-x0" type="range" min="0" max="1" step="0.01" value="0.55">
+  <span id="ch09-bandwidth-x0-value">0.55</span>
+</div>
+<div id="ch09-bandwidth-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh09BandwidthDemo({
+    plotId: "ch09-bandwidth-demo",
+    hId: "ch09-bandwidth-h",
+    hValueId: "ch09-bandwidth-h-value",
+    x0Id: "ch09-bandwidth-x0",
+    x0ValueId: "ch09-bandwidth-x0-value"
+  });
+});
+</script>
+:::
+
+When $h$ is too small, the estimate follows the noise. When $h$ is too large, the estimate misses important nonlinear structure. This is the same bias-variance principle from Chapter 2, now expressed through a smoothing bandwidth.
+
+## 9.4 The Nadaraya-Watson estimator
+
+The simplest smooth kernel estimator is the local constant estimator.
+
+For a query point $x_0$, define nonnegative weights
+$$
+w_i(x_0)=K\left(\frac{x_i-x_0}{h}\right).
+$$
+The Nadaraya-Watson estimator is
+$$
+\hat f_h(x_0)
+=
+\frac{\sum_{i=1}^n K\left(\frac{x_i-x_0}{h}\right)y_i}
+{\sum_{i=1}^n K\left(\frac{x_i-x_0}{h}\right)}.
+$$
+Equivalently, define normalized weights
+$$
+\alpha_i(x_0)=
+\frac{K\left(\frac{x_i-x_0}{h}\right)}
+{\sum_{j=1}^n K\left(\frac{x_j-x_0}{h}\right)}.
+$$
+Then
+$$
+\hat f_h(x_0)=\sum_{i=1}^n\alpha_i(x_0)y_i,
+\qquad
+\sum_{i=1}^n\alpha_i(x_0)=1.
+$$
+
+::: {.theory-box}
+**Nadaraya-Watson as weighted least squares.** At $x_0$, the Nadaraya-Watson estimate solves the local constant problem
+$$
+\hat a(x_0)
+=
+\arg\min_{a\in\mathbb R}
+\sum_{i=1}^n
+K\left(\frac{x_i-x_0}{h}\right)(y_i-a)^2.
+$$
+The first-order condition is
+$$
+\sum_{i=1}^n w_i(x_0)(y_i-\hat a)=0,
+$$
+so
+$$
+\hat a(x_0)=\frac{\sum_i w_i(x_0)y_i}{\sum_i w_i(x_0)}.
+$$
+Thus $\hat f_h(x_0)=\hat a(x_0)$.
+:::
+
+This derivation is important because it reveals a general strategy:
+
+1. Choose a local neighborhood through weights.
+2. Choose a simple local model.
+3. Fit the local model by weighted least squares.
+4. Report the fitted value at $x_0$.
+
+The local constant model is the simplest choice. Local linear and local polynomial regression improve it.
+
+## 9.5 Smoother matrix viewpoint
+
+For fixed training inputs $x_1,\ldots,x_n$, the Nadaraya-Watson fitted values at the training points can be written as
+$$
+\hat y_i=\hat f_h(x_i)=\sum_{j=1}^n S_{ij}(h)y_j.
+$$
+Here
+$$
+S_{ij}(h)=
+\frac{K\left(\frac{x_j-x_i}{h}\right)}
+{\sum_{\ell=1}^n K\left(\frac{x_\ell-x_i}{h}\right)}.
+$$
+Therefore
+$$
+\hat y=S_hy.
+$$
+The matrix $S_h$ is called a smoother matrix.
+
+::: {.theory-box}
+**Effective degrees of freedom.** For a linear smoother $\hat y=S_hy$, a common measure of model complexity is
+$$
+\operatorname{df}(h)=\operatorname{tr}(S_h).
+$$
+Small bandwidth usually gives larger effective degrees of freedom. Large bandwidth usually gives smaller effective degrees of freedom.
+:::
+
+This connects kernel smoothing to Chapters 3 and 7. A smoother is not necessarily a parametric model, but it can still have an effective complexity measured by the influence of each response on its own fitted value.
+
+## 9.6 Bias and variance of kernel smoothers
+
+Assume for the moment that $X$ has density $p_X(x)$ and that the regression model is
+$$
+Y=f(X)+\varepsilon,
+\qquad E[\varepsilon\mid X]=0,
+\qquad \operatorname{Var}(\varepsilon\mid X)=\sigma^2.
+$$
+For a well-behaved kernel and an interior point $x$, the Nadaraya-Watson estimator has the qualitative behavior
+$$
+\operatorname{Bias}(\hat f_h(x))=O(h^2)
+$$
+and
+$$
+\operatorname{Var}(\hat f_h(x))=O\left(\frac{1}{nh}\right).
+$$
+Thus the mean squared error has the schematic form
+$$
+\operatorname{MSE}(h)
+\approx
+C_1h^4+\frac{C_2}{nh}.
+$$
+The first term increases with bandwidth. The second decreases with bandwidth.
+
+::: {.note}
+The bandwidth is the main complexity parameter. Kernel shape matters, but bandwidth usually matters much more in practice.
+:::
+
+Balancing the two terms gives the classical one-dimensional rate
+$$
+h_{\text{opt}}\asymp n^{-1/5},
+\qquad
+\operatorname{MSE}(h_{\text{opt}})\asymp n^{-4/5}.
+$$
+This is slower than the parametric $n^{-1}$ mean squared error rate for a fixed finite-dimensional model, but it requires fewer structural assumptions on $f$.
+
+## 9.7 Interactive module: comparing kernel shapes
+
+The next module compares kernel shapes. Notice that the compact kernels drop to zero outside a finite window, while the Gaussian kernel never becomes exactly zero.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch09-kernel-scale">Bandwidth scale:</label>
+  <input id="ch09-kernel-scale" type="range" min="0.5" max="2.5" step="0.05" value="1.00">
+  <span id="ch09-kernel-scale-value">1.00</span>
+</div>
+<div id="ch09-kernel-shapes" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh09KernelShapes({
+    plotId: "ch09-kernel-shapes",
+    scaleId: "ch09-kernel-scale",
+    scaleValueId: "ch09-kernel-scale-value"
+  });
+});
+</script>
+:::
+
+In many applications, the Epanechnikov, tri-cube, and Gaussian kernels produce similar fitted curves once the bandwidth is tuned. The major modeling choice is usually not the exact kernel shape, but how local the smoother should be.
+
+## 9.8 Local linear regression
+
+The Nadaraya-Watson estimator assumes the function is locally constant near $x_0$:
+$$
+f(x_i)\approx a.
+$$
+A better approximation is often locally linear:
+$$
+f(x_i)\approx a+b(x_i-x_0).
+$$
+At query point $x_0$, local linear regression solves
+$$
+(\hat a(x_0),\hat b(x_0))
+=
+\arg\min_{a,b}
+\sum_{i=1}^n
+K\left(\frac{x_i-x_0}{h}\right)
+\left[y_i-a-b(x_i-x_0)\right]^2.
+$$
+The local linear fitted value is
+$$
+\hat f_h(x_0)=\hat a(x_0).
+$$
+
+In matrix form, define
+$$
+X_{x_0}=\begin{bmatrix}
+1 & x_1-x_0\\
+1 & x_2-x_0\\
+\vdots & \vdots\\
+1 & x_n-x_0
+\end{bmatrix},
+\qquad
+W_{x_0}=\operatorname{diag}\left(K\left(\frac{x_i-x_0}{h}\right)\right).
+$$
+Then
+$$
+\begin{bmatrix}\hat a(x_0)\\ \hat b(x_0)\end{bmatrix}
+=
+(X_{x_0}^TW_{x_0}X_{x_0})^{-1}X_{x_0}^TW_{x_0}y.
+$$
+Thus
+$$
+\hat f_h(x_0)=e_1^T(X_{x_0}^TW_{x_0}X_{x_0})^{-1}X_{x_0}^TW_{x_0}y,
+$$
+where $e_1=(1,0)^T$.
+
+::: {.theory-box}
+**Local polynomial regression.** A local polynomial estimator of degree $p$ fits
+$$
+f(x_i)\approx \beta_0+\beta_1(x_i-x_0)+\cdots+\beta_p(x_i-x_0)^p
+$$
+by minimizing
+$$
+\sum_{i=1}^n
+K\left(\frac{x_i-x_0}{h}\right)
+\left[y_i-\sum_{r=0}^p\beta_r(x_i-x_0)^r\right]^2.
+$$
+The fitted value is $\hat f_h(x_0)=\hat\beta_0$.
+:::
+
+Local polynomial regression connects smoothing with Taylor approximation. If $f$ is smooth near $x_0$, then
+$$
+f(x_i)=f(x_0)+f'(x_0)(x_i-x_0)+\frac12f''(x_0)(x_i-x_0)^2+\cdots.
+$$
+A local polynomial model estimates the first few Taylor coefficients locally.
+
+## 9.9 Boundary bias
+
+Local constant smoothing can behave poorly near the boundary of the input domain. Suppose $x_0$ is near the left endpoint. Most observations near $x_0$ lie to the right of $x_0$, not symmetrically around it. A local average can be pulled toward the interior.
+
+Local linear regression corrects much of this boundary bias because it estimates a local slope. It does not require the neighborhood to be symmetric in the same way a local constant average does.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch09-boundary-h">Bandwidth $h$:</label>
+  <input id="ch09-boundary-h" type="range" min="0.05" max="0.60" step="0.01" value="0.18">
+  <span id="ch09-boundary-h-value">0.18</span>
+</div>
+<div id="ch09-boundary-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh09BoundaryDemo({
+    plotId: "ch09-boundary-demo",
+    hId: "ch09-boundary-h",
+    hValueId: "ch09-boundary-h-value"
+  });
+});
+</script>
+:::
+
+The boundary issue is one reason local linear regression is often preferred over the Nadaraya-Watson estimator, even though both are conceptually simple.
+
+## 9.10 Multivariate kernel smoothing and the curse of dimensionality
+
+For multivariate inputs $x_i\in\mathbb R^d$, a product kernel smoother can use
+$$
+K_h(x_i,x_0)=\prod_{j=1}^d K\left(\frac{x_{ij}-x_{0j}}{h_j}\right).
+$$
+The Nadaraya-Watson estimator becomes
+$$
+\hat f(x_0)=
+\frac{\sum_{i=1}^n K_h(x_i,x_0)y_i}{\sum_{i=1}^n K_h(x_i,x_0)}.
+$$
+
+However, local smoothing in high dimensions is difficult. The effective neighborhood volume scales like
+$$
+\prod_{j=1}^d h_j.
+$$
+If all $h_j=h$, then the local volume is proportional to
+$$
+h^d.
+$$
+For small $h$ and large $d$, the neighborhood contains very few points. To include enough points, $h$ must become large, which destroys locality. This is the curse of dimensionality.
+
+This motivates several strategies:
+
+- use additive models instead of full multivariate smoothers,
+- use dimension reduction before smoothing,
+- impose sparsity or variable selection,
+- use adaptive bandwidths,
+- use structured kernels that reflect domain knowledge.
+
+## 9.11 Bandwidth selection by cross-validation
+
+The bandwidth $h$ controls model complexity, so we need a data-driven way to choose it.
+
+A common criterion is leave-one-out cross-validation:
+$$
+\operatorname{CV}(h)
+=
+\frac1n\sum_{i=1}^n
+\left(y_i-\hat f_{h,-i}(x_i)\right)^2,
+$$
+where $\hat f_{h,-i}$ is the smoother fitted without observation $i$.
+
+For a linear smoother $\hat y=S_hy$, the leave-one-out fitted value can often be computed efficiently:
+$$
+\hat f_{h,-i}(x_i)=\frac{\hat y_i-S_{ii}y_i}{1-S_{ii}}.
+$$
+Equivalently,
+$$
+y_i-\hat f_{h,-i}(x_i)=\frac{y_i-\hat y_i}{1-S_{ii}}.
+$$
+Thus
+$$
+\operatorname{CV}(h)=
+\frac1n\sum_{i=1}^n
+\left(\frac{y_i-\hat y_i}{1-S_{ii}}\right)^2.
+$$
+
+A related approximation is generalized cross-validation:
+$$
+\operatorname{GCV}(h)
+=
+\frac{\frac1n\|y-\hat y\|^2}{\left(1-\frac{\operatorname{tr}(S_h)}{n}\right)^2}.
+$$
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch09-cv-noise">Noise level:</label>
+  <input id="ch09-cv-noise" type="range" min="0.05" max="0.50" step="0.01" value="0.20">
+  <span id="ch09-cv-noise-value">0.20</span>
+</div>
+<div id="ch09-cv-demo" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh09CVDemo({
+    plotId: "ch09-cv-demo",
+    noiseId: "ch09-cv-noise",
+    noiseValueId: "ch09-cv-noise-value"
+  });
+});
+</script>
+:::
+
+The cross-validation curve is often U-shaped. Very small bandwidths overfit and produce high validation error. Very large bandwidths underfit and also produce high validation error.
+
+## 9.12 Adaptive bandwidths and nearest-neighbor bandwidths
+
+A fixed bandwidth uses the same window size everywhere. This can be inefficient when the input density varies.
+
+If the data are dense in some regions and sparse in others, a fixed small bandwidth may work in dense regions but fail in sparse ones. A fixed large bandwidth may work in sparse regions but oversmooth dense ones.
+
+An adaptive bandwidth chooses $h(x_0)$ depending on the query point. A common choice is the distance from $x_0$ to its $k$-th nearest neighbor:
+$$
+h_k(x_0)=\text{distance from }x_0\text{ to the }k\text{-th nearest training input}.
+$$
+Then
+$$
+\hat f_k(x_0)=
+\frac{\sum_i K\left(\frac{x_i-x_0}{h_k(x_0)}\right)y_i}
+{\sum_i K\left(\frac{x_i-x_0}{h_k(x_0)}\right)}.
+$$
+This keeps the approximate number of influential observations more stable across the domain.
+
+## 9.13 Automatic kernel carpentry
+
+The lecture notes mention **automatic kernel carpentry**, a phrase used for the practical engineering of kernel smoothers. In applied problems, one often needs to decide:
+
+- which variables should be smoothed,
+- which variables should enter linearly,
+- whether variables should be transformed first,
+- whether categorical variables need special kernels,
+- whether bandwidths should be fixed, adaptive, or coordinate-specific,
+- whether local constant, local linear, or higher-order local polynomial fits are appropriate.
+
+For mixed data types, a product kernel can combine different kernels:
+$$
+K(x_i,x_0)
+=
+K_{\text{continuous}}(x_i^{(c)},x_0^{(c)})
+K_{\text{categorical}}(x_i^{(g)},x_0^{(g)}).
+$$
+A simple categorical kernel is
+$$
+K_{\lambda}(a,b)=
+\begin{cases}
+1, & a=b,\\
+\lambda, & a\ne b,
+\end{cases}
+$$
+where $0\le \lambda\le 1$ controls how much smoothing occurs across categories.
+
+::: {.note}
+Automatic kernel carpentry is not only an algorithmic issue. It is also a modeling issue: a good smoother should reflect what kinds of observations are meaningfully close in the scientific or business problem.
+:::
+
+## 9.14 Kernel smoothing for classification
+
+For binary classification with $Y\in\{0,1\}$, kernel smoothing can estimate the conditional probability
+$$
+\eta(x)=P(Y=1\mid X=x).
+$$
+The Nadaraya-Watson probability estimator is
+$$
+\hat\eta_h(x_0)=
+\frac{\sum_i K\left(\frac{x_i-x_0}{h}\right)y_i}
+{\sum_i K\left(\frac{x_i-x_0}{h}\right)}.
+$$
+Then the classifier is
+$$
+\hat g(x_0)=
+\begin{cases}
+1, & \hat\eta_h(x_0)\ge \frac12,\\
+0, & \hat\eta_h(x_0)<\frac12.
+\end{cases}
+$$
+For multiclass classification, estimate
+$$
+\hat p_k(x_0)=P(Y=k\mid X=x_0)
+$$
+by smoothing the indicator variables $I(y_i=k)$:
+$$
+\hat p_k(x_0)=
+\frac{\sum_i K\left(\frac{x_i-x_0}{h}\right)I(y_i=k)}
+{\sum_i K\left(\frac{x_i-x_0}{h}\right)}.
+$$
+Then predict the class with largest estimated probability.
+
+## 9.15 Python example: Nadaraya-Watson smoothing from scratch
+
+The code below implements the Nadaraya-Watson estimator with a Gaussian kernel.
+
+```{python}
+#| label: ch09-python-nw
+#| fig-cap: "Nadaraya-Watson kernel smoothing with several bandwidths."
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+
+n = 120
+x = np.sort(rng.uniform(0, 1, size=n))
+f_true = lambda z: np.sin(2 * np.pi * z) + 0.6 * z
+y = f_true(x) + rng.normal(0, 0.18, size=n)
+
+def gaussian_kernel(u):
+    return np.exp(-0.5 * u**2) / np.sqrt(2 * np.pi)
+
+def nadaraya_watson(x_train, y_train, x_grid, h, kernel=gaussian_kernel):
+    pred = []
+    for x0 in x_grid:
+        w = kernel((x_train - x0) / h)
+        pred.append(np.sum(w * y_train) / np.sum(w))
+    return np.array(pred)
+
+x_grid = np.linspace(0, 1, 300)
+
+plt.figure(figsize=(8, 5))
+plt.scatter(x, y, s=18, alpha=0.55, label="data")
+plt.plot(x_grid, f_true(x_grid), linewidth=2.5, label="true function")
+for h in [0.04, 0.10, 0.25]:
+    plt.plot(x_grid, nadaraya_watson(x, y, x_grid, h), label=f"NW h={h}")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.show()
+```
+
+The small bandwidth follows the data closely and may overfit. The large bandwidth produces a smoother curve but may underfit. The middle bandwidth often gives a better compromise.
+
+## 9.16 Python example: local linear regression
+
+Now we implement local linear regression. This uses weighted least squares at each query point.
+
+```{python}
+#| label: ch09-python-local-linear
+#| fig-cap: "Local constant versus local linear smoothing near boundaries."
+def epanechnikov_kernel(u):
+    out = 0.75 * (1 - u**2)
+    return np.where(np.abs(u) <= 1, out, 0.0)
+
+def local_linear(x_train, y_train, x_grid, h, kernel=epanechnikov_kernel, ridge=1e-10):
+    preds = []
+    for x0 in x_grid:
+        z = x_train - x0
+        w = kernel(z / h)
+        Xloc = np.column_stack([np.ones_like(z), z])
+        W = w[:, None]
+        A = Xloc.T @ (W * Xloc) + ridge * np.eye(2)
+        b = Xloc.T @ (w * y_train)
+        beta = np.linalg.solve(A, b)
+        preds.append(beta[0])
+    return np.array(preds)
+
+h = 0.14
+nw = nadaraya_watson(x, y, x_grid, h, kernel=epanechnikov_kernel)
+ll = local_linear(x, y, x_grid, h, kernel=epanechnikov_kernel)
+
+plt.figure(figsize=(8, 5))
+plt.scatter(x, y, s=18, alpha=0.55, label="data")
+plt.plot(x_grid, f_true(x_grid), linewidth=2.5, label="true function")
+plt.plot(x_grid, nw, label="local constant / NW")
+plt.plot(x_grid, ll, label="local linear")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.show()
+```
+
+Local linear regression often improves the fit near the endpoints because it estimates a local slope rather than only a local average.
+
+## 9.17 Python example: leave-one-out cross-validation
+
+The following code chooses the bandwidth by leave-one-out cross-validation. The naive implementation is simple and appropriate for teaching. For large datasets, more efficient matrix or neighbor-search implementations are preferred.
+
+```{python}
+#| label: ch09-python-loocv
+#| fig-cap: "Leave-one-out cross-validation for bandwidth selection."
+def nw_predict_one(x_train, y_train, x0, h, kernel=gaussian_kernel):
+    w = kernel((x_train - x0) / h)
+    if np.sum(w) == 0:
+        return np.mean(y_train)
+    return np.sum(w * y_train) / np.sum(w)
+
+def loocv_score(x_train, y_train, h, kernel=gaussian_kernel):
+    errors = []
+    n = len(x_train)
+    for i in range(n):
+        mask = np.ones(n, dtype=bool)
+        mask[i] = False
+        yhat_i = nw_predict_one(x_train[mask], y_train[mask], x_train[i], h, kernel)
+        errors.append((y_train[i] - yhat_i)**2)
+    return np.mean(errors)
+
+bandwidths = np.linspace(0.03, 0.35, 35)
+cv_scores = np.array([loocv_score(x, y, h) for h in bandwidths])
+best_h = bandwidths[np.argmin(cv_scores)]
+
+plt.figure(figsize=(8, 5))
+plt.plot(bandwidths, cv_scores, marker="o")
+plt.axvline(best_h, linestyle="--", label=f"best h={best_h:.3f}")
+plt.xlabel("bandwidth h")
+plt.ylabel("LOOCV mean squared error")
+plt.legend()
+plt.show()
+
+best_h
+```
+
+Once $h$ is chosen, refit the smoother using the full training set.
+
+```{python}
+#| label: ch09-python-best-bandwidth
+#| fig-cap: "Nadaraya-Watson smoother using the cross-validated bandwidth."
+yhat_best = nadaraya_watson(x, y, x_grid, best_h)
+
+plt.figure(figsize=(8, 5))
+plt.scatter(x, y, s=18, alpha=0.55, label="data")
+plt.plot(x_grid, f_true(x_grid), linewidth=2.5, label="true function")
+plt.plot(x_grid, yhat_best, label=f"CV-selected NW h={best_h:.3f}")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.show()
+```
+
+## 9.18 Python example: two-dimensional smoothing
+
+The next example shows why multivariate smoothing becomes difficult. Even in two dimensions, the bandwidth must be chosen carefully.
+
+```{python}
+#| label: ch09-python-2d
+#| fig-cap: "Two-dimensional Nadaraya-Watson smoothing on a synthetic regression problem."
+from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
+
+rng = np.random.default_rng(2026)
+n2 = 300
+X2 = rng.uniform(0, 1, size=(n2, 2))
+
+def f2(z):
+    return np.sin(2 * np.pi * z[:, 0]) + np.cos(2 * np.pi * z[:, 1])
+
+y2 = f2(X2) + rng.normal(0, 0.20, size=n2)
+
+def nw_2d(X_train, y_train, X_query, h):
+    preds = []
+    for x0 in X_query:
+        sqdist = np.sum((X_train - x0)**2, axis=1)
+        w = np.exp(-0.5 * sqdist / h**2)
+        preds.append(np.sum(w * y_train) / np.sum(w))
+    return np.array(preds)
+
+grid1 = np.linspace(0, 1, 35)
+grid2 = np.linspace(0, 1, 35)
+G1, G2 = np.meshgrid(grid1, grid2)
+Xq = np.column_stack([G1.ravel(), G2.ravel()])
+Zhat = nw_2d(X2, y2, Xq, h=0.12).reshape(G1.shape)
+
+fig = plt.figure(figsize=(8, 6))
+ax = fig.add_subplot(111, projection="3d")
+ax.plot_surface(G1, G2, Zhat, alpha=0.85)
+ax.scatter(X2[:, 0], X2[:, 1], y2, s=8, alpha=0.35)
+ax.set_xlabel("x1")
+ax.set_ylabel("x2")
+ax.set_zlabel("prediction")
+plt.show()
+```
+
+For dimensions much larger than two, a direct full-dimensional kernel smoother usually requires many observations. This is why additive smoothing, dimension reduction, and structured models are central in modern machine learning.
+
+## 9.19 Comparison with splines and GAMs
+
+Kernel smoothing, splines, and GAMs are all smooth nonparametric or semiparametric methods, but they organize flexibility differently.
+
+| Method | Main idea | Complexity control | Strength | Weakness |
+|---|---|---|---|---|
+| Kernel smoothing | Local weighted averaging or local weighted regression | Bandwidth $h$ | Direct and intuitive | Poor in high dimension |
+| Regression splines | Global basis expansion with knots | Number of knots, penalty | Efficient linear algebra | Knot/basis choices matter |
+| Smoothing splines | Penalized roughness | Penalty $\lambda$ | Elegant theory | Less transparent computationally |
+| GAMs | Additive sum of smooth terms | Smooth penalties and df | Interpretable nonlinear effects | Misses interactions unless added |
+
+A useful practical workflow is:
+
+1. Start with a linear model or GLM.
+2. Use residual plots to detect nonlinear structure.
+3. Try one-dimensional kernel smoothers to explore shape.
+4. Use splines or GAMs for scalable and interpretable modeling.
+5. Use full multivariate kernel smoothing only when dimension is low or structure is carefully controlled.
+
+## 9.20 AI-assisted learning box
+
+::: {.ai-box}
+**Use AI as a mathematical and computational assistant.** Try the following prompts, but verify the output.
+
+1. "Derive the Nadaraya-Watson estimator as the solution to a local constant weighted least-squares problem. Show every algebra step."
+2. "Explain why the bandwidth matters more than the kernel shape in kernel smoothing. Give one simulated example."
+3. "Write Python code for local linear regression using an Epanechnikov kernel. Then list three numerical failure modes."
+4. "Compare local constant and local linear regression near a boundary. Why does local linear regression reduce boundary bias?"
+5. "Create a diagnostic checklist for selecting a bandwidth using cross-validation."
+
+**Verification rule.** Do not accept generated code until you test it on a known function such as $f(x)=\sin(2\pi x)$ and check whether the fitted curve behaves correctly as $h$ changes.
+:::
+
+## 9.21 Common mistakes
+
+::: {.warning}
+**Mistake 1: confusing the two meanings of kernel.** Kernel smoothing kernels are local weight functions. RKHS kernels are inner products in feature spaces.
+:::
+
+::: {.warning}
+**Mistake 2: tuning the kernel shape but not the bandwidth.** The bandwidth usually dominates the behavior of the smoother.
+:::
+
+::: {.warning}
+**Mistake 3: using full-dimensional smoothing in high dimensions without enough data.** Local neighborhoods become empty or nonlocal as dimension increases.
+:::
+
+::: {.warning}
+**Mistake 4: ignoring boundary bias.** Local constant smoothers may be noticeably biased near endpoints.
+:::
+
+::: {.warning}
+**Mistake 5: treating the fitted curve as extrapolative.** Kernel smoothers are primarily interpolation/local-estimation tools. They usually extrapolate poorly outside the observed range.
+:::
+
+## 9.22 Exercises
+
+1. **Nadaraya-Watson derivation.** Starting from
+   $$
+   \min_a \sum_{i=1}^n w_i(x_0)(y_i-a)^2,
+   $$
+   derive the Nadaraya-Watson estimator.
+
+2. **Kernel comparison.** Plot the uniform, Epanechnikov, tri-cube, and Gaussian kernels. Explain which have compact support and why this matters computationally.
+
+3. **Bandwidth experiment.** Simulate data from
+   $$
+   y=\sin(4x)+\varepsilon,
+   $$
+   and fit Nadaraya-Watson smoothers with three bandwidths. Identify which underfits and which overfits.
+
+4. **Local linear formula.** Write local linear regression at $x_0$ in matrix form and identify the design matrix and weight matrix.
+
+5. **Boundary bias.** Simulate data on $[0,1]$ with a nonlinear trend. Compare local constant and local linear estimates near $0$ and $1$.
+
+6. **Effective degrees of freedom.** Construct the smoother matrix $S_h$ for Nadaraya-Watson estimates at the training points. Compute $\operatorname{tr}(S_h)$ for several $h$ values.
+
+7. **Cross-validation.** Implement leave-one-out cross-validation for bandwidth selection. Compare the chosen bandwidth with a visually selected bandwidth.
+
+8. **Classification.** Simulate binary labels with
+   $$
+   P(Y=1\mid X=x)=\frac{1}{1+e^{-4\sin(2\pi x)}}.
+   $$
+   Estimate the probability curve using kernel smoothing.
+
+9. **Curse of dimensionality.** For $d=1,2,5,10$, simulate uniform points in $[0,1]^d$. Estimate the distance from a fixed point to its $k$-th nearest neighbor. Explain the result.
+
+10. **Spline comparison.** Fit a kernel smoother and a cubic spline smoother to the same dataset. Compare interpretability, smoothness, and computational cost.
+
+## 9.23 Mini project: local smoothing as exploratory modeling
+
+Choose a dataset with at least one continuous predictor and one continuous or binary response. Examples include housing prices, environmental measurements, medical risk scores, or financial returns.
+
+Your report should include:
+
+1. A baseline linear or logistic model.
+2. A one-dimensional kernel smoother for each important continuous predictor.
+3. A bandwidth-selection strategy.
+4. A comparison with a spline or GAM model.
+5. A diagnostic discussion of boundary behavior, extrapolation, and possible confounding.
+6. A short AI-assisted appendix: include one prompt used for code generation or explanation, and explain how you verified the result.
+
+## 9.24 Chapter summary
+
+Kernel smoothing estimates $f(x_0)$ by fitting a simple model near $x_0$. The Nadaraya-Watson estimator is a local weighted average. Local linear regression is a weighted local line and often improves boundary behavior. The bandwidth is the central complexity parameter: small bandwidths reduce bias but increase variance, while large bandwidths reduce variance but increase bias. Cross-validation provides a practical way to choose the bandwidth. In higher dimensions, kernel smoothing faces the curse of dimensionality, motivating additive models, splines, dimension reduction, and structured smoothers.
+
+The next part of the book moves from smooth nonparametric regression to probabilistic learning, beginning with Bayesian thinking and uncertainty-aware inference.

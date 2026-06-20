@@ -1,0 +1,649 @@
+---
+title: "Chapter 22. Markov Decision Processes and Reinforcement Learning Foundations"
+---
+
+::: {.hero-box}
+**Part:** Topological, Geometric, and Modern AI Extensions  
+**Chapter goal:** Markov decision processes add actions and rewards to Markov chains. This chapter develops the mathematical foundations of sequential decision making, Bellman equations, dynamic programming, policy iteration, value iteration, temporal-difference learning, and Q-learning. The focus is theory and computation, not time-series forecasting or language sequence modeling.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Define a finite Markov decision process and distinguish it from a Markov chain.
+2. Explain the Markov property in the context of controlled stochastic dynamics.
+3. Define policies, state-value functions, action-value functions, returns, and discounting.
+4. Derive the Bellman expectation equation for a fixed policy.
+5. Write the Bellman expectation equation in matrix form and solve it for small finite MDPs.
+6. Derive the Bellman optimality equations for $v_*$ and $q_*$.
+7. Explain why Bellman operators are contractions under the sup norm when $0\leq \gamma<1$.
+8. Implement value iteration and policy iteration.
+9. Explain temporal-difference learning and Q-learning as sample-based approximations to Bellman updates.
+10. Interpret the exploration-exploitation tradeoff through $\epsilon$-greedy policies.
+11. Diagnose convergence, instability, and misspecification in small reinforcement-learning examples.
+12. Use AI tools to check Bellman equations, debug dynamic-programming code, and design simple MDP examples.
+
+::: {.note}
+This chapter continues the "All Markov" theme from earlier chapters. Chapter 13 used Markov chains for sampling. Here we use Markovian structure for **decision making**: an agent chooses actions that affect future states and rewards.
+:::
+
+## 22.1 From Markov chains to controlled Markov processes
+
+A Markov chain evolves according to transition probabilities
+$$
+P(s'\mid s).
+$$
+The next state depends on the present state but not on the full past history.
+
+A Markov decision process, or **MDP**, adds actions. The transition law becomes
+$$
+P(s'\mid s,a),
+$$
+where $a$ is an action chosen by an agent.
+
+The agent also receives rewards. The goal is not only to model what happens next, but to choose actions that produce large long-term reward.
+
+::: {.definition-box}
+A finite discounted **Markov decision process** is a tuple
+$$
+\mathcal M=(\mathcal S,\mathcal A,P,r,\gamma),
+$$
+where
+
+- $\mathcal S$ is a finite state space;
+- $\mathcal A$ is a finite action space;
+- $P(s'\mid s,a)$ is the transition probability;
+- $r(s,a)$ or $r(s,a,s')$ is the expected immediate reward;
+- $\gamma\in[0,1)$ is the discount factor.
+:::
+
+The discount factor controls how much future reward matters. A small $\gamma$ makes the agent short-sighted. A value close to $1$ makes the agent long-horizon.
+
+## 22.2 Policies
+
+A **policy** specifies how actions are chosen. A deterministic policy is a map
+$$
+\pi:\mathcal S\to\mathcal A.
+$$
+A stochastic policy assigns probabilities to actions:
+$$
+\pi(a\mid s)=P(A_t=a\mid S_t=s).
+$$
+
+Given a policy, the controlled process becomes an ordinary Markov chain with transition matrix
+$$
+P_\pi(s,s')=\sum_{a\in\mathcal A}\pi(a\mid s)P(s'\mid s,a).
+$$
+The expected one-step reward under the policy is
+$$
+r_\pi(s)=\sum_{a\in\mathcal A}\pi(a\mid s)r(s,a).
+$$
+
+Thus, a policy converts an MDP into a Markov reward process.
+
+## 22.3 Return and value functions
+
+The discounted return from time $t$ is
+$$
+G_t=R_{t+1}+\gamma R_{t+2}+\gamma^2R_{t+3}+\cdots
+=\sum_{k=0}^{\infty}\gamma^k R_{t+k+1}.
+$$
+
+The **state-value function** of a policy $\pi$ is
+$$
+v_\pi(s)=\mathbb E_\pi[G_t\mid S_t=s].
+$$
+The **action-value function** is
+$$
+q_\pi(s,a)=\mathbb E_\pi[G_t\mid S_t=s,A_t=a].
+$$
+
+The value function evaluates states. The action-value function evaluates state-action pairs.
+
+## 22.4 The Bellman expectation equation
+
+Starting from state $s$, the first reward is received, then the process moves to a next state $s'$. Therefore
+$$
+v_\pi(s)=r_\pi(s)+\gamma\sum_{s'\in\mathcal S}P_\pi(s,s')v_\pi(s').
+$$
+This is the **Bellman expectation equation**.
+
+In vector form,
+$$
+v_\pi=r_\pi+\gamma P_\pi v_\pi.
+$$
+Equivalently,
+$$
+(I-\gamma P_\pi)v_\pi=r_\pi.
+$$
+When $0\leq\gamma<1$, the matrix $I-\gamma P_\pi$ is invertible, and
+$$
+v_\pi=(I-\gamma P_\pi)^{-1}r_\pi.
+$$
+
+::: {.theory-box}
+The Bellman equation is a self-consistency equation. A state is valuable if it gives a good immediate reward and leads to valuable future states.
+:::
+
+:::: {.interactive-card}
+### Interactive 22.1: Bellman equation for a two-state Markov reward process
+
+A fixed policy turns an MDP into a Markov reward process. Adjust the transition probabilities, rewards, and discount factor. The plot solves the exact linear Bellman system
+$$
+v=r+\gamma Pv.
+$$
+
+<div id="ch22-two-state" class="plotly-demo"></div>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh22TwoStateBellman("ch22-two-state");
+});
+</script>
+::::
+
+## 22.5 Action values and the policy-value relationship
+
+The Bellman equation for action values is
+$$
+q_\pi(s,a)=r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)v_\pi(s').
+$$
+Because the next action is selected by the policy,
+$$
+v_\pi(s)=\sum_a \pi(a\mid s)q_\pi(s,a).
+$$
+Combining these gives
+$$
+q_\pi(s,a)=r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)
+\sum_{a'}\pi(a'\mid s')q_\pi(s',a').
+$$
+
+These identities are important because reinforcement learning often learns $q(s,a)$ directly from experience.
+
+## 22.6 Optimal value functions
+
+The optimal state-value function is
+$$
+v_*(s)=\max_\pi v_\pi(s).
+$$
+The optimal action-value function is
+$$
+q_*(s,a)=\max_\pi q_\pi(s,a).
+$$
+
+The Bellman optimality equation for $v_*$ is
+$$
+v_*(s)=\max_{a\in\mathcal A}\left[ r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)v_*(s')\right].
+$$
+The Bellman optimality equation for $q_*$ is
+$$
+q_*(s,a)=r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)\max_{a'}q_*(s',a').
+$$
+
+If $q_*$ is known, an optimal deterministic policy can be chosen by
+$$
+\pi_*(s)\in\arg\max_a q_*(s,a).
+$$
+
+## 22.7 Bellman operators and contraction
+
+Define the Bellman optimality operator $T$ by
+$$
+(Tv)(s)=\max_a\left[r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)v(s')\right].
+$$
+For two value functions $u$ and $v$,
+$$
+\|Tu-Tv\|_\infty\leq \gamma \|u-v\|_\infty.
+$$
+Thus $T$ is a contraction when $\gamma<1$.
+
+By the Banach fixed-point theorem, $T$ has a unique fixed point $v_*$, and repeated application converges:
+$$
+v_{k+1}=Tv_k\quad\Longrightarrow\quad v_k\to v_*.
+$$
+
+::: {.theory-box}
+This contraction property is the mathematical reason value iteration works for finite discounted MDPs.
+:::
+
+## 22.8 Value iteration
+
+Value iteration repeatedly applies the Bellman optimality update:
+$$
+v_{k+1}(s)=\max_a\left[r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)v_k(s')\right].
+$$
+After convergence, an approximately optimal policy is extracted by
+$$
+\pi_k(s)\in\arg\max_a\left[r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)v_k(s')\right].
+$$
+
+Value iteration alternates implicitly between evaluating and improving policies, but it does not fully evaluate each policy before improving.
+
+:::: {.interactive-card}
+### Interactive 22.2: Value iteration on a gridworld
+
+The terminal states have value $0$. Every nonterminal move gives reward $-1$. The heatmap shows the value estimate after a finite number of Bellman optimality updates. Arrows show the greedy action induced by the current value estimate.
+
+<div id="ch22-grid-value" class="plotly-demo"></div>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh22GridworldValueIteration("ch22-grid-value");
+});
+</script>
+::::
+
+## 22.9 Policy evaluation, improvement, and policy iteration
+
+Policy iteration separates the problem into two steps.
+
+### Policy evaluation
+
+Given a policy $\pi$, compute $v_\pi$ by solving
+$$
+v_\pi=r_\pi+\gamma P_\pi v_\pi,
+$$
+or by iterative updates
+$$
+v_{k+1}(s)=r_\pi(s)+\gamma\sum_{s'}P_\pi(s,s')v_k(s').
+$$
+
+### Policy improvement
+
+Given $v_\pi$, define a greedy policy
+$$
+\pi_{\text{new}}(s)\in \arg\max_a
+\left[r(s,a)+\gamma\sum_{s'}P(s'\mid s,a)v_\pi(s')\right].
+$$
+The policy improvement theorem says that
+$$
+v_{\pi_{\text{new}}}(s)\geq v_\pi(s)
+$$
+for all states $s$.
+
+### Policy iteration
+
+Policy iteration repeats:
+
+1. evaluate current policy;
+2. improve policy greedily;
+3. stop when the policy no longer changes.
+
+For a finite discounted MDP, exact policy iteration converges to an optimal policy in finitely many policy improvements.
+
+:::: {.interactive-card}
+### Interactive 22.3: Policy iteration with obstacles and terminal rewards
+
+This gridworld has a positive terminal state, a negative terminal state, and a wall. Each policy-improvement round evaluates the current policy and then greedily improves it. The arrows show the current policy.
+
+<div id="ch22-policy-iteration" class="plotly-demo"></div>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh22PolicyIterationDemo("ch22-policy-iteration");
+});
+</script>
+::::
+
+## 22.10 Dynamic programming versus reinforcement learning
+
+Value iteration and policy iteration assume we know the model:
+$$
+P(s'\mid s,a),\qquad r(s,a).
+$$
+This is called **model-based** dynamic programming.
+
+In reinforcement learning, the agent may not know $P$ and $r$. Instead, it observes samples:
+$$
+S_t,A_t,R_{t+1},S_{t+1}.
+$$
+The goal is to learn good values or policies from experience.
+
+This creates three challenges:
+
+1. **Sampling error:** the agent sees only random transitions.
+2. **Exploration:** the agent must try actions that may not currently look best.
+3. **Delayed rewards:** an action may be useful only because of future consequences.
+
+## 22.11 Temporal-difference learning
+
+For a fixed policy $\pi$, temporal-difference learning updates the value of the current state by comparing the current estimate with a one-step target:
+$$
+V(S_t)\leftarrow V(S_t)+\alpha\left[R_{t+1}+\gamma V(S_{t+1})-V(S_t)\right].
+$$
+The term
+$$
+\delta_t=R_{t+1}+\gamma V(S_{t+1})-V(S_t)
+$$
+ is the **TD error**.
+
+TD learning combines ideas from Monte Carlo sampling and dynamic programming:
+
+- like Monte Carlo, it learns from sample trajectories;
+- like dynamic programming, it bootstraps from current value estimates.
+
+## 22.12 Q-learning
+
+Q-learning learns an approximation to $q_*$ from samples. The update is
+$$
+Q(S_t,A_t)\leftarrow Q(S_t,A_t)+\alpha\left[
+R_{t+1}+\gamma\max_{a'}Q(S_{t+1},a')-Q(S_t,A_t)
+\right].
+$$
+This is a sample-based approximation to the Bellman optimality equation for $q_*$.
+
+The policy used to collect data can be exploratory. A common choice is $\epsilon$-greedy:
+$$
+A_t=\begin{cases}
+\text{random action}, & \text{with probability }\epsilon,\\
+\arg\max_a Q(S_t,a), & \text{with probability }1-\epsilon.
+\end{cases}
+$$
+
+:::: {.interactive-card}
+### Interactive 22.4: Q-learning in a small gridworld
+
+The agent starts in the lower-left corner and tries to reach the upper-right goal. It learns from sampled episodes using the Q-learning update. Change the number of episodes and exploration rate to see how the learning curve changes.
+
+<div id="ch22-q-learning" class="plotly-demo"></div>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh22QLearningGrid("ch22-q-learning");
+});
+</script>
+::::
+
+## 22.13 Exploration and exploitation
+
+The agent faces a tradeoff:
+
+- **Exploitation:** choose the action currently believed to be best.
+- **Exploration:** choose other actions to collect information.
+
+Too little exploration can trap the agent in a poor policy. Too much exploration slows down learning and lowers reward.
+
+The exploration problem is central in reinforcement learning, online experimentation, bandits, active learning, and AI-agent design.
+
+## 22.14 Function approximation and modern reinforcement learning
+
+For small finite MDPs, value functions can be stored as tables. In modern applications, the state space may be huge or continuous. Then one uses a parameterized approximation such as
+$$
+V_\theta(s)\approx v_\pi(s),
+\qquad
+Q_\theta(s,a)\approx q_\pi(s,a).
+$$
+A neural network can be used as the function approximator. This leads to deep reinforcement learning. The mathematical idea is still Bellman consistency, but optimization becomes much more difficult.
+
+Important issues include:
+
+- instability from bootstrapping and function approximation;
+- distribution shift as the policy changes;
+- overestimation bias in max operators;
+- reward misspecification;
+- safety constraints;
+- offline versus online data collection.
+
+For this course, the main goal is to understand the finite-state mathematical core before using deep RL systems.
+
+## 22.15 Connections to earlier chapters
+
+This chapter connects to earlier material in several ways.
+
+- **Markov chains:** a fixed policy induces a Markov chain.
+- **MCMC:** both MCMC and MDPs use Markovian transitions, but MCMC samples from a target distribution while MDPs optimize long-run reward.
+- **Bayesian learning:** posterior uncertainty can guide exploration.
+- **Kernel methods and Gaussian processes:** function approximation can be nonparametric.
+- **Causal inference:** actions are interventions; policy evaluation is related to treatment-effect estimation.
+- **Graphical models:** dynamic decision models can be represented with influence diagrams.
+
+## 22.16 Python example: exact policy evaluation
+
+```{python}
+import numpy as np
+
+# Two-state Markov reward process under a fixed policy.
+gamma = 0.90
+P = np.array([
+    [0.80, 0.20],
+    [0.35, 0.65]
+])
+r = np.array([1.0, -0.2])
+
+v = np.linalg.solve(np.eye(2) - gamma * P, r)
+print("Exact values:", v)
+print("Bellman residual:", v - (r + gamma * P @ v))
+```
+
+## 22.17 Python example: value iteration from scratch
+
+```{python}
+import numpy as np
+
+n = 4
+terminal = {(0, 0), (3, 3)}
+actions = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+
+def step(state, action):
+    if state in terminal:
+        return state, 0.0
+    i, j = state
+    di, dj = action
+    ni = min(max(i + di, 0), n - 1)
+    nj = min(max(j + dj, 0), n - 1)
+    return (ni, nj), -1.0
+
+def value_iteration(gamma=0.95, iterations=100):
+    V = np.zeros((n, n))
+    for _ in range(iterations):
+        V_new = V.copy()
+        for i in range(n):
+            for j in range(n):
+                if (i, j) in terminal:
+                    V_new[i, j] = 0.0
+                else:
+                    vals = []
+                    for a in actions:
+                        ns, rew = step((i, j), a)
+                        vals.append(rew + gamma * V[ns])
+                    V_new[i, j] = max(vals)
+        V = V_new
+    return V
+
+V_star = value_iteration()
+print(np.round(V_star, 2))
+```
+
+## 22.18 Python example: policy iteration
+
+```{python}
+import numpy as np
+
+nrow, ncol = 3, 4
+wall = (1, 1)
+terminal_rewards = {(0, 3): 1.0, (1, 3): -1.0}
+actions = [(-1,0), (1,0), (0,-1), (0,1)]
+action_names = ["U", "D", "L", "R"]
+
+def valid_state(s):
+    i, j = s
+    return 0 <= i < nrow and 0 <= j < ncol and s != wall
+
+def step_pi(s, a):
+    if s in terminal_rewards:
+        return s, 0.0
+    i, j = s
+    di, dj = actions[a]
+    ns = (i + di, j + dj)
+    if not valid_state(ns):
+        ns = s
+    reward = terminal_rewards.get(ns, -0.04)
+    return ns, reward
+
+states = [(i, j) for i in range(nrow) for j in range(ncol) if valid_state((i,j))]
+state_index = {s: k for k, s in enumerate(states)}
+
+gamma = 0.95
+policy = {s: 3 for s in states if s not in terminal_rewards}  # initially move right
+
+for improvement in range(10):
+    # iterative policy evaluation
+    V = {s: 0.0 for s in states}
+    for _ in range(100):
+        V_new = V.copy()
+        for s in states:
+            if s in terminal_rewards:
+                V_new[s] = 0.0
+            else:
+                ns, rew = step_pi(s, policy[s])
+                V_new[s] = rew + gamma * V[ns]
+        V = V_new
+    stable = True
+    for s in states:
+        if s in terminal_rewards:
+            continue
+        old = policy[s]
+        q = []
+        for a in range(4):
+            ns, rew = step_pi(s, a)
+            q.append(rew + gamma * V[ns])
+        policy[s] = int(np.argmax(q))
+        stable = stable and (policy[s] == old)
+    if stable:
+        break
+
+print("Policy after", improvement + 1, "improvement rounds")
+for i in range(nrow):
+    row = []
+    for j in range(ncol):
+        s = (i, j)
+        if s == wall:
+            row.append("#")
+        elif s in terminal_rewards:
+            row.append("T")
+        else:
+            row.append(action_names[policy[s]])
+    print(row)
+```
+
+## 22.19 Python example: Q-learning
+
+```{python}
+import numpy as np
+
+rng = np.random.default_rng(2)
+n = 4
+start = (3, 0)
+goal = (0, 3)
+actions = [(-1,0), (1,0), (0,-1), (0,1)]
+
+def env_step(s, a):
+    if s == goal:
+        return s, 0.0, True
+    i, j = s
+    di, dj = actions[a]
+    ns = (min(max(i + di, 0), n - 1), min(max(j + dj, 0), n - 1))
+    if ns == goal:
+        return ns, 10.0, True
+    return ns, -1.0, False
+
+Q = np.zeros((n, n, 4))
+alpha = 0.25
+gamma = 0.95
+epsilon = 0.15
+returns = []
+
+for episode in range(200):
+    s = start
+    total = 0.0
+    for t in range(60):
+        if rng.random() < epsilon:
+            a = rng.integers(4)
+        else:
+            a = int(np.argmax(Q[s[0], s[1], :]))
+        ns, reward, done = env_step(s, a)
+        target = reward + gamma * np.max(Q[ns[0], ns[1], :]) * (not done)
+        Q[s[0], s[1], a] += alpha * (target - Q[s[0], s[1], a])
+        s = ns
+        total += reward
+        if done:
+            break
+    returns.append(total)
+
+print("Average return in first 20 episodes:", np.mean(returns[:20]))
+print("Average return in last 20 episodes:", np.mean(returns[-20:]))
+```
+
+## 22.20 AI-assisted learning box
+
+::: {.ai-box}
+Use AI as a mathematical and computational checker, not as a substitute for deriving the Bellman equations.
+
+Suggested prompts:
+
+1. **Bellman equation check**  
+   "I have the following finite MDP with states, actions, rewards, and transition probabilities. Write the Bellman expectation equation for a fixed policy and check whether my matrix form is correct."
+
+2. **Value iteration debugging**  
+   "Here is my value-iteration code. Identify whether I am accidentally using updated values within the same sweep, and explain whether this is synchronous or asynchronous value iteration."
+
+3. **Policy interpretation**  
+   "Given this value table in a gridworld, compute the greedy policy by hand and explain each arrow."
+
+4. **Q-learning reasoning**  
+   "Explain why the Q-learning target uses $\max_{a'}Q(s',a')$ rather than the action actually taken next. Contrast this with SARSA."
+
+5. **Modeling critique**  
+   "I want to model a student advising process as an MDP. What are possible states, actions, rewards, and ethical risks? Which assumptions are unrealistic?"
+:::
+
+## 22.21 Exercises
+
+1. Consider a two-state Markov reward process with
+$$
+P=\begin{pmatrix}0.7&0.3\\0.4&0.6\end{pmatrix},
+\qquad
+r=\begin{pmatrix}1\\2\end{pmatrix},
+\qquad
+\gamma=0.5.
+$$
+Solve the Bellman equation exactly.
+
+2. Prove that the Bellman optimality operator $T$ is a $\gamma$-contraction under the sup norm.
+
+3. For a deterministic gridworld, write down the value-iteration update for one interior state and one boundary state.
+
+4. Explain the difference between policy evaluation and value iteration.
+
+5. Construct a three-state MDP where the action with the best immediate reward is not the optimal action.
+
+6. Implement value iteration for your MDP from Exercise 5.
+
+7. Show that if $\gamma=0$, the optimal policy maximizes only immediate reward.
+
+8. Explain why $\epsilon$-greedy exploration can still fail in environments with very sparse rewards.
+
+9. Compare Q-learning and SARSA. Which one is off-policy?
+
+10. Design a small MDP related to academic course planning. Define states, actions, rewards, transition probabilities, and an objective.
+
+## 22.22 Mini-project
+
+Choose one of the following.
+
+### Project A: Gridworld dynamic programming
+
+Build a gridworld with walls, terminal rewards, and stochastic movement. Implement value iteration and policy iteration. Compare convergence speed and final policies as $\gamma$ changes.
+
+### Project B: Q-learning from experience
+
+Use a small environment and compare learning curves for different values of $\epsilon$, $\alpha$, and $\gamma$. Report both average return and final greedy policy.
+
+### Project C: MDP modeling critique
+
+Pick a real decision process, such as course planning, tutoring recommendations, resource routing, or clinical treatment planning. Define an MDP and then critique each modeling assumption. Which parts are mathematically convenient but ethically or practically questionable?
+
+## 22.23 Chapter summary
+
+An MDP models sequential decision making through states, actions, transition probabilities, rewards, and discounting. A fixed policy converts the MDP into a Markov reward process. The Bellman expectation equation evaluates policies, while the Bellman optimality equation characterizes optimal behavior. Dynamic programming methods such as value iteration and policy iteration require a known model. Reinforcement-learning methods such as TD learning and Q-learning learn from sampled experience. In all cases, the central mathematical idea is Bellman consistency: good long-term decisions combine immediate reward with the value of future states.

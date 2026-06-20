@@ -1,0 +1,495 @@
+---
+title: "Introduction"
+subtitle: "Advanced Machine Learning as Theory, Computation, and AI-Assisted Exploration"
+description: "Introduction to the MATH 7339 advanced machine learning e-book, including mathematical framing, course scope, interactive learning design, labs, AI components, and project expectations."
+number-sections: true
+---
+
+::: {.hero-box}
+This book supports **MATH 7339: Machine Learning and Statistical Learning Theory II**, an advanced graduate machine learning course for students in the **MS Applied Mathematics** program. It is designed as a modern interactive e-book: each major topic is developed mathematically, explored visually through Plotly-based HTML modules, implemented in Python labs, and connected to AI-assisted study and project work.
+:::
+
+This is the **second** machine learning theory course. The first course gives students the basic language of supervised learning, regression, classification, regularization, kernels, trees, neural networks, PCA, clustering, and model evaluation. This book starts from that foundation and moves toward more advanced questions:
+
+- How do we quantify model complexity beyond simply counting parameters?
+- How do generalized linear models extend ordinary least squares?
+- How do splines, additive models, smoothing methods, and kernels build flexible function classes?
+- How do Bayesian models represent uncertainty?
+- How do Monte Carlo and MCMC methods approximate intractable expectations?
+- How do RKHS methods and Gaussian processes connect geometry, probability, and function spaces?
+- How do latent-variable models, manifold learning, TDA, graphical models, reinforcement-learning foundations, and causal inference broaden the statistical-learning viewpoint?
+
+Time series, forecasting, RNNs, transformers, NLP, BERT, and other sequence-data methods are intentionally left for a separate project. This book focuses on the mathematical and probabilistic foundations of **advanced statistical learning**.
+
+## The mathematical language of the book
+
+A learning problem begins with data
+
+$$
+\mathcal{D}_n=\{(x_i,y_i):i=1,\ldots,n\},
+\qquad x_i\in\mathcal{X},\quad y_i\in\mathcal{Y}.
+$$
+
+We view each observation as a realization of random variables $(X,Y)$ governed by an unknown distribution $P$. A learning algorithm is a rule
+
+$$
+\mathcal{A}:
+\mathcal{D}_n \longmapsto \widehat f_{\mathcal{D}_n},
+$$
+
+where $\widehat f_{\mathcal{D}_n}:\mathcal{X}\to\mathcal{Y}$ is the fitted predictor. The quality of a candidate function $f$ is measured by its **population risk**
+
+$$
+R(f)=\mathbb{E}_{(X,Y)\sim P}\left[L(Y,f(X))\right],
+$$
+
+where $L$ is a loss function. Because $P$ is unknown, we approximate this risk using the empirical risk
+
+$$
+\widehat R_n(f)=\frac{1}{n}\sum_{i=1}^n L(y_i,f(x_i)).
+$$
+
+Many models in this book are fit by **regularized empirical risk minimization**:
+
+$$
+\widehat f_\lambda
+\in
+\operatorname*{argmin}_{f\in\mathcal{F}}
+\left\{
+\frac{1}{n}\sum_{i=1}^n L(y_i,f(x_i))
++
+\lambda \Omega(f)
+\right\}.
+$$
+
+Here $\mathcal{F}$ is the model class, $\Omega(f)$ is a complexity penalty, and $\lambda\ge 0$ controls the bias-variance trade-off. This single formula reappears throughout the book:
+
+- in ridge regression, $\Omega(\theta)=\|\theta\|_2^2$;
+- in lasso, $\Omega(\theta)=\|\theta\|_1$;
+- in spline smoothing, $\Omega(f)=\int |f''(t)|^2\,dt$;
+- in RKHS methods, $\Omega(f)=\|f\|_{\mathcal{H}}^2$;
+- in Bayesian MAP estimation, $\Omega$ is induced by the negative log prior;
+- in Gaussian processes, the covariance kernel defines both prior smoothness and predictive uncertainty.
+
+::: {.theory-box}
+**Unifying viewpoint.** The course repeatedly asks: What is the sample space? What is random? What is the model class? What is the objective? What is the complexity control? What uncertainty remains? What computation is needed? What would convince us that the model generalizes?
+:::
+
+## From first-course machine learning to advanced machine learning
+
+In a first machine learning course, students often learn many algorithms one by one. In this book, we organize algorithms by their underlying mathematical structure.
+
+| First-course viewpoint | Advanced viewpoint in this book |
+|---|---|
+| Fit a regression model | Understand risk, likelihood, assumptions, diagnostics, and uncertainty |
+| Tune a hyperparameter | Interpret it as complexity control, prior strength, bandwidth, or smoothness |
+| Use a nonlinear model | Describe the function space, basis expansion, kernel, or latent representation |
+| Compute test accuracy | Estimate generalization error, calibration, uncertainty, and practical significance |
+| Run a library function | Derive the objective, implement the core algorithm, and verify assumptions |
+| Ask AI for help | Use AI to check derivations, generate counterexamples, debug code, and critique modeling choices |
+
+The goal is not only to know *which method to run*. The goal is to understand *why a method is appropriate, what it assumes, how it fails, and how to explain the result mathematically*.
+
+## Interactive concept map
+
+The following interactive diagram summarizes the main learning pipeline used throughout the book. Use the modebar in the upper-right corner to zoom, pan, autoscale, reset, or export the figure.
+
+::: {.interactive-card}
+<div id="intro-learning-pipeline" class="plotly-demo"></div>
+:::
+
+<script>
+(function () {
+  function drawIntroLearningPipeline() {
+    var el = document.getElementById("intro-learning-pipeline");
+    if (!el) return;
+    if (!window.ML2 || !window.ML2.safePlot) {
+      el.innerHTML = "<p><em>Interactive module could not run because ML2.safePlot was not found. Check assets/includes/in_header.html and assets/ts-interactives.js.</em></p>";
+      return;
+    }
+
+    var nodes = [
+      {name: "Data", x: 0, y: 0, text: "observations and sampling assumptions"},
+      {name: "Model class", x: 1.4, y: 0.9, text: "linear, GLM, spline, kernel, Bayesian, latent, topological"},
+      {name: "Objective", x: 2.8, y: 0.9, text: "risk, likelihood, posterior, Bellman objective, causal estimand"},
+      {name: "Computation", x: 4.2, y: 0.9, text: "optimization, linear algebra, EM, Monte Carlo, MCMC"},
+      {name: "Prediction", x: 5.6, y: 0.2, text: "fitted function, posterior predictive, policy, treatment effect"},
+      {name: "Uncertainty", x: 4.2, y: -0.9, text: "standard errors, posterior intervals, GP bands, bootstrap"},
+      {name: "Validation", x: 2.8, y: -0.9, text: "test error, CV, diagnostics, ablations, calibration"},
+      {name: "Decision", x: 1.4, y: -0.9, text: "scientific conclusion, deployment, experiment, project report"}
+    ];
+
+    var edgeX = [];
+    var edgeY = [];
+    var pairs = [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,0],[1,6],[2,5],[3,5]];
+    pairs.forEach(function (p) {
+      edgeX.push(nodes[p[0]].x, nodes[p[1]].x, null);
+      edgeY.push(nodes[p[0]].y, nodes[p[1]].y, null);
+    });
+
+    var edgeTrace = {
+      x: edgeX,
+      y: edgeY,
+      mode: "lines",
+      type: "scatter",
+      line: { width: 2 },
+      hoverinfo: "skip",
+      showlegend: false
+    };
+
+    var nodeTrace = {
+      x: nodes.map(function (d) { return d.x; }),
+      y: nodes.map(function (d) { return d.y; }),
+      text: nodes.map(function (d) { return d.name; }),
+      customdata: nodes.map(function (d) { return d.text; }),
+      mode: "markers+text",
+      type: "scatter",
+      textposition: "middle center",
+      marker: { size: 78, opacity: 0.92, line: { width: 1 } },
+      hovertemplate: "<b>%{text}</b><br>%{customdata}<extra></extra>",
+      showlegend: false
+    };
+
+    ML2.safePlot(
+      "intro-learning-pipeline",
+      [edgeTrace, nodeTrace],
+      {
+        title: "Advanced machine learning pipeline",
+        xaxis: { visible: false, range: [-0.6, 6.2] },
+        yaxis: { visible: false, range: [-1.55, 1.45] },
+        margin: { l: 20, r: 20, t: 55, b: 20 },
+        annotations: [
+          { x: 2.8, y: 1.35, text: "Mathematics makes assumptions explicit", showarrow: false },
+          { x: 2.8, y: -1.35, text: "Computation and validation make the model usable", showarrow: false }
+        ]
+      }
+    );
+  }
+
+  if (window.ML2 && window.ML2.onReady) {
+    window.ML2.onReady(drawIntroLearningPipeline);
+  } else if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", drawIntroLearningPipeline, { once: true });
+  } else {
+    drawIntroLearningPipeline();
+  }
+})();
+</script>
+
+## Course scope
+
+The book is organized into six mathematical arcs plus a project studio.
+
+### 1. Foundations of advanced statistical learning
+
+Chapters 1--3 review the language of statistical learning, then develop bias-variance analysis, the curse of dimensionality, model complexity, effective degrees of freedom, information criteria, cross-validation, bootstrap, and VC dimension.
+
+The key question is:
+
+$$
+\text{How can a fitted model do well on future data rather than only training data?}
+$$
+
+### 2. Generalized linear and additive models
+
+Chapters 4--9 move from OLS assumptions to GLMs, count models, splines, generalized additive models, and kernel smoothing. These chapters show how to build flexible models while keeping interpretability and diagnostics.
+
+The key mathematical transition is from
+
+$$
+\mathbb{E}[Y\mid X=x]=x^T\beta
+$$
+
+to
+
+$$
+g(\mathbb{E}[Y\mid X=x])
+=\beta_0+f_1(x_1)+\cdots+f_p(x_p),
+$$
+
+where the response distribution, link function, smoothness, and effective degrees of freedom all matter.
+
+### 3. Bayesian and probabilistic machine learning
+
+Chapters 10--13 develop Bayesian thinking, Bayesian regression, model selection, Monte Carlo, and MCMC. The central formula is Bayes' rule:
+
+$$
+p(\theta\mid \mathcal{D})
+=
+\frac{p(\mathcal{D}\mid \theta)p(\theta)}{p(\mathcal{D})}.
+$$
+
+The computational challenge is that posterior expectations often require integrals such as
+
+$$
+\mathbb{E}[h(\theta)\mid \mathcal{D}]
+=
+\int h(\theta)p(\theta\mid \mathcal{D})\,d\theta,
+$$
+
+which motivates simulation, importance sampling, and MCMC.
+
+### 4. Kernel methods and Gaussian processes
+
+Chapters 14--16 develop RKHS theory, kernel regression/classification, and Gaussian processes. The key idea is that a positive semidefinite kernel
+
+$$
+K(x,x')=\langle \phi(x),\phi(x')\rangle_{\mathcal{H}}
+$$
+
+allows nonlinear learning through inner products without explicitly constructing the feature map $\phi$.
+
+### 5. Latent variables, dimension reduction, and representation learning
+
+Chapters 17--19 study PCA, LDA, probabilistic PCA, factor analysis, ICA, kernel PCA, and manifold learning. The guiding assumption is that high-dimensional observations often contain lower-dimensional structure:
+
+$$
+x \approx \mu + Wz + \varepsilon,
+\qquad z\in \mathbb{R}^k,
+\quad k\ll d.
+$$
+
+These methods connect linear algebra, probability, geometry, visualization, and preprocessing.
+
+### 6. Topological, graphical, decision, and causal extensions
+
+Chapters 20--23 broaden the advanced ML toolkit. They cover topological data analysis, graphical models, Markov decision processes and RL foundations, and causal inference/A-B testing. These topics emphasize that modern ML is not only prediction: it is also representation, structure, decision making, and intervention.
+
+### 7. Project studio
+
+Chapter 24 turns the theory into a graduate capstone. Students design a project, choose baselines, run advanced methods, perform ablations, quantify uncertainty, and prepare a technical report and presentation.
+
+## Book roadmap by chapter group
+
+The following interactive chart shows how the 24 chapters are distributed across the major parts of the book.
+
+::: {.interactive-card}
+<div id="intro-roadmap-bars" class="plotly-demo"></div>
+:::
+
+<script>
+(function () {
+  function drawIntroRoadmapBars() {
+    var el = document.getElementById("intro-roadmap-bars");
+    if (!el) return;
+    if (!window.ML2 || !window.ML2.safePlot) {
+      el.innerHTML = "<p><em>Interactive module could not run because ML2.safePlot was not found.</em></p>";
+      return;
+    }
+
+    var rows = [
+      {part: "Foundations", chapters: 3, ideas: "risk, bias-variance, model complexity"},
+      {part: "GLM/GAM", chapters: 6, ideas: "OLS, GLM, Poisson, splines, GAM, smoothing"},
+      {part: "Bayesian", chapters: 4, ideas: "Bayes, regression, Monte Carlo, MCMC"},
+      {part: "Kernels/GPs", chapters: 3, ideas: "RKHS, kernel learning, Gaussian processes"},
+      {part: "Latent/geometry", chapters: 3, ideas: "PCA, LDA, PPCA, FA, ICA, KPCA, manifolds"},
+      {part: "Modern extensions", chapters: 4, ideas: "TDA, graphical models, MDP/RL, causal inference"},
+      {part: "Project studio", chapters: 1, ideas: "capstone workflow and presentation"}
+    ];
+
+    ML2.safePlot(
+      "intro-roadmap-bars",
+      [{
+        x: rows.map(function (r) { return r.chapters; }),
+        y: rows.map(function (r) { return r.part; }),
+        text: rows.map(function (r) { return r.ideas; }),
+        type: "bar",
+        orientation: "h",
+        name: "chapters",
+        hovertemplate: "<b>%{y}</b><br>Chapters: %{x}<br>%{text}<extra></extra>"
+      }],
+      {
+        title: "Chapter distribution by book part",
+        xaxis: { title: "number of chapters", dtick: 1 },
+        yaxis: { title: "", automargin: true },
+        margin: { l: 145, r: 30, t: 55, b: 55 }
+      }
+    );
+  }
+
+  if (window.ML2 && window.ML2.onReady) {
+    window.ML2.onReady(drawIntroRoadmapBars);
+  } else if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", drawIntroRoadmapBars, { once: true });
+  } else {
+    drawIntroRoadmapBars();
+  }
+})();
+</script>
+
+## How to read each chapter
+
+Each technical chapter follows a common structure.
+
+1. **Motivation.** What modeling problem requires this method?
+2. **Mathematical setup.** What are the random variables, parameters, function spaces, and assumptions?
+3. **Core derivation.** What objective, likelihood, posterior, projection, kernel, or operator defines the method?
+4. **Interactive module.** What changes when we move a parameter, bandwidth, prior, smoothness penalty, kernel, or dimension?
+5. **Python examples.** How can we implement the idea from scratch and compare it with standard libraries?
+6. **AI-assisted learning.** How can AI be used productively without replacing mathematical verification?
+7. **Exercises and mini-project.** How does the method behave on simulated and real data?
+
+::: {.lab-box}
+**Recommended workflow.** Read the theory first, run the interactive module second, then open the corresponding lab notebook in Google Colab. Use the lab to reproduce every figure and test the method under changed assumptions.
+:::
+
+## Python labs and Google Colab
+
+The labs are stored in the `labs/` folder. After the book is pushed to GitHub, every notebook can be opened in Google Colab using the pattern
+
+```text
+https://colab.research.google.com/github/wanghemath/Book-MachineLearning2Adv/blob/main/labs/<notebook-name>.ipynb
+```
+
+The local lab list and Colab links are collected in [Python Labs and Google Colab](labs/labs-summary.qmd).
+
+The labs emphasize three skills:
+
+- **simulation:** understand a mathematical statement by generating data;
+- **implementation:** build the core algorithm from linear algebra and probability;
+- **evaluation:** compare models, tune hyperparameters, and report uncertainty.
+
+## Interactive HTML design
+
+Plotly.js is loaded globally once in the Quarto header through
+
+```text
+assets/includes/in_header.html
+```
+
+The shared interactive functions are stored in
+
+```text
+assets/ts-interactives.js
+```
+
+Each chapter only calls registered functions or uses the common helper
+
+```js
+ML2.safePlot(id, traces, layout, config)
+```
+
+so that figures have a consistent modebar, responsive behavior, export button, and live-preview reliability.
+
+::: {.callout-important}
+Do not add another Plotly CDN script inside a chapter `.qmd` file. Plotly should be included exactly once in the header. Duplicate Plotly scripts can create preview errors, slow page loading, or inconsistent interactive behavior.
+:::
+
+## AI-assisted learning component
+
+AI is built into the book as a disciplined learning tool. The goal is not to ask AI for final answers. The goal is to use AI to improve mathematical reasoning, computational debugging, and model critique.
+
+Useful AI tasks include:
+
+- translating a formula into plain language;
+- checking whether a derivation step is valid;
+- generating a small counterexample;
+- explaining a Python error;
+- comparing two model assumptions;
+- designing a simulation to test a claim;
+- summarizing a research paper;
+- improving a project abstract or presentation outline.
+
+Less useful or risky AI tasks include:
+
+- accepting a derivation without checking it;
+- asking for code without understanding inputs and outputs;
+- trusting fabricated citations;
+- using AI-generated project claims without reproducing the experiment;
+- confusing confident writing with correct mathematics.
+
+::: {.ai-box}
+**AI study prompt.** Choose one theorem or formula from a chapter. Ask AI: “Explain this result in three ways: mathematically, geometrically, and computationally. Then give one example where the result could be misused.” Check the answer against the chapter definitions and your own computation.
+:::
+
+::: {.ai-box}
+**AI verification prompt.** After completing a lab, ask AI: “Here is my code and result. What assumptions must hold for this conclusion to be valid? What diagnostic plot or simulation should I run next?” Use the response as a checklist, not as proof.
+:::
+
+## Mathematical prerequisites
+
+Students should be comfortable with the following topics.
+
+| Area | Expected background |
+|---|---|
+| Linear algebra | vectors, matrices, projections, SVD, eigenvalues, positive semidefinite matrices |
+| Probability | random variables, expectation, variance, conditional probability, Bayes' rule, common distributions |
+| Statistics | likelihood, confidence intervals, hypothesis testing, regression, cross-validation |
+| Optimization | gradients, convexity, least squares, regularization, Newton/gradient methods |
+| Python | NumPy, pandas, matplotlib, scikit-learn, basic simulation |
+| First ML course | supervised learning, classification, regularization, kernels, PCA, neural-network basics |
+
+When a topic requires more background, the chapter gives a short review before using it.
+
+## Software environment
+
+The book is designed for Quarto HTML output. The recommended workflow is:
+
+```bash
+quarto render
+quarto preview
+```
+
+The Python labs are designed for a standard scientific Python stack:
+
+```text
+numpy
+scipy
+pandas
+matplotlib
+scikit-learn
+statsmodels
+networkx
+jupyter
+```
+
+Some optional labs may use specialized packages such as `ripser`, `persim`, or `umap-learn`. When possible, the notebooks include a safe fallback so the core lab still runs without optional packages.
+
+## Assessment and project expectations
+
+The course can be run with a midterm presentation and final capstone project. A strong project should include:
+
+- a clear research or modeling question;
+- a baseline method;
+- one or more advanced methods from this book;
+- a mathematically stated objective or estimand;
+- careful train/validation/test or experimental design;
+- uncertainty quantification or sensitivity analysis;
+- at least one ablation or robustness check;
+- clear figures and reproducible code;
+- an honest discussion of limitations.
+
+A project is not strong because it uses the most complicated model. It is strong when the model choice is justified, the comparison is fair, the result is reproducible, and the conclusion follows from evidence.
+
+## Suggested 14-week pacing
+
+| Week | Topics |
+|---:|---|
+| 1 | Statistical learning review; bias-variance; curse of dimensionality |
+| 2 | Model complexity; degrees of freedom; VC dimension; validation |
+| 3 | OLS assumptions; exponential families; GLMs |
+| 4 | Count models; splines; GAMs |
+| 5 | Kernel smoothing and local regression |
+| 6 | Bayesian thinking and Bayesian regression |
+| 7 | Monte Carlo and MCMC |
+| 8 | Midterm presentation or paper report |
+| 9 | RKHS, kernel methods, Gaussian processes |
+| 10 | PCA, LDA, PPCA, factor analysis, ICA |
+| 11 | Kernel PCA, manifold learning, TDA |
+| 12 | Graphical models and MDP/RL foundations |
+| 13 | Causal inference and A/B testing |
+| 14 | Final project presentations |
+
+## How to use this book productively
+
+For each chapter, try to complete the following cycle:
+
+1. State the mathematical problem in your own words.
+2. Identify the model class and assumptions.
+3. Run the interactive module and predict what should happen before changing sliders or controls.
+4. Complete the Python lab.
+5. Modify the simulation to make the method fail.
+6. Use AI to critique your explanation, not to replace it.
+7. Write a short paragraph explaining when the method is useful and when it is dangerous.
+
+The main habit of advanced machine learning is not memorizing more methods. It is learning to ask precise questions about data, assumptions, computation, uncertainty, and evidence.

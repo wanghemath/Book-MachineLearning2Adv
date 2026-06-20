@@ -1,0 +1,1333 @@
+---
+title: "Chapter 3. Model Complexity, Generalization, and Degrees of Freedom"
+subtitle: "Effective Parameters, Test Error Estimation, Cross-Validation, Information Criteria, and VC Dimension"
+---
+
+::: {.hero-box}
+**Part I. Foundations of Advanced Statistical Learning**  
+Chapter 2 explained that test error balances bias, variance, and irreducible noise. This chapter asks a more operational question: **how do we measure and control model complexity in practice?** The answer is not always the literal number of parameters. Ridge regression, smoothing splines, kernel smoothers, and other regularized estimators use many coordinates but fewer **effective degrees of freedom**. We also study validation, cross-validation, bootstrap, AIC, BIC, MDL, and VC dimension as different ways to estimate or control generalization.
+:::
+
+## Chapter learning objectives
+
+After studying this chapter, students should be able to:
+
+1. distinguish training error, validation error, test error, and expected generalization error;
+2. explain why training error is usually optimistically biased;
+3. define model complexity through literal parameters, effective degrees of freedom, and hypothesis-class capacity;
+4. derive the hat matrix for ordinary least squares and show that its degrees of freedom are $
+\operatorname{tr}(H)$;
+5. derive the effective degrees of freedom of ridge regression using the singular value decomposition;
+6. interpret shrinkage factors $\sigma_j^2/(\sigma_j^2+\lambda)$ as partial parameters;
+7. use Mallows-type optimism corrections, AIC, BIC, cross-validation, and bootstrap to estimate test error;
+8. define VC dimension, shattering, and growth functions;
+9. connect VC dimension to generalization bounds and structural risk minimization;
+10. use Python to compare model-selection rules and regularization paths;
+11. use AI tools to check derivations and critique model-selection claims without accepting them blindly.
+
+::: {.callout-note}
+This chapter follows the spirit of the course notes on **model complexity**, where degrees of freedom and VC dimension are introduced as abstractions for the number of effective parameters used to fit a model. The main mathematical example is ridge regression, where the literal number of coefficients remains $p$, but the effective flexibility decreases continuously as $\lambda$ increases.
+:::
+
+## 3.1 The model-selection problem
+
+Let
+
+$$
+\mathcal D_n=\{(x_i,y_i)\}_{i=1}^n
+$$
+
+be training data and let a learning algorithm produce a fitted predictor
+
+$$
+\hat f=\hat f_{\mathcal D_n}.
+$$
+
+The empirical training error under squared loss is
+
+$$
+\widehat R_{\text{train}}(\hat f)
+=\frac1n\sum_{i=1}^n (y_i-\hat f(x_i))^2.
+$$
+
+The quantity we really care about is the expected error on future data:
+
+$$
+R(\hat f)
+=\mathbb E_{(X_0,Y_0)}\left[(Y_0-\hat f(X_0))^2\mid \mathcal D_n\right].
+$$
+
+Because $\hat f$ depends on the random training sample, $R(\hat f)$ is itself random. The average performance of the learning rule is
+
+$$
+\mathbb E_{\mathcal D_n}R(\hat f_{\mathcal D_n}).
+$$
+
+A model-selection procedure tries to choose among candidate learning rules
+
+$$
+\mathcal A_1,\mathcal A_2,\ldots,\mathcal A_M,
+$$
+
+or among hyperparameter values
+
+$$
+\lambda\in\Lambda,
+$$
+
+by estimating future predictive performance.
+
+Examples include:
+
+- choosing the polynomial degree $m$;
+- choosing the ridge penalty $\lambda$;
+- choosing the number of spline knots;
+- choosing the bandwidth in kernel smoothing;
+- choosing the number of principal components;
+- choosing the depth of a tree;
+- choosing the learning rate, architecture, or regularization strength of a neural network.
+
+::: {.theory-box}
+**Model selection is not the same as model fitting.**  
+Model fitting estimates parameters inside a fixed model or algorithm. Model selection chooses the model class, complexity level, or hyperparameters. Statistical learning theory studies both because fitting a complex model well does not imply that it will generalize well.
+:::
+
+## 3.2 Training, validation, and test sets
+
+A standard empirical workflow divides available data into three roles.
+
+| Data role | Main purpose | Used to fit parameters? | Used to choose hyperparameters? | Used to report final performance? |
+|---|---|---:|---:|---:|
+| Training set | Fit model parameters | Yes | Indirectly | No |
+| Validation set | Select model/hyperparameters | No | Yes | No |
+| Test set | Estimate final generalization | No | No | Yes |
+
+For example, suppose we have candidate models
+
+$$
+\hat f_1,\hat f_2,\ldots,\hat f_M.
+$$
+
+We may fit each model on the training set and compute
+
+$$
+\widehat R_{\text{val}}(\hat f_m)
+=\frac1{|\mathcal V|}\sum_{(x_i,y_i)\in\mathcal V}
+(y_i-\hat f_m(x_i))^2.
+$$
+
+Then we choose
+
+$$
+\hat m=\arg\min_{1\le m\le M}\widehat R_{\text{val}}(\hat f_m).
+$$
+
+Finally, we refit the chosen method on the combined training and validation data, then evaluate it once on the held-out test set.
+
+::: {.callout-warning}
+The test set should not be used repeatedly as a validation set. If many decisions are made using the test set, then the test error becomes optimistically biased, just like training error. In project reports, students should state clearly which data were used for fitting, selection, and final reporting.
+:::
+
+## 3.3 Why training error is optimistic
+
+Training error is computed on the same observations used to fit the model. Flexible procedures can adapt to random noise in those observations. Therefore,
+
+$$
+\widehat R_{\text{train}}(\hat f)
+$$
+
+tends to underestimate the expected error on new data.
+
+For squared-error regression with homoscedastic noise, a classical approximation has the form
+
+$$
+\mathbb E[\text{test error}]
+\approx
+\mathbb E[\text{training error}]
++\frac{2\sigma^2}{n}\,\operatorname{df},
+$$
+
+where $\operatorname{df}$ is a measure of model flexibility. This is the basic optimism correction behind several model-selection criteria.
+
+The key message is simple:
+
+$$
+\text{training error alone rewards flexibility too much.}
+$$
+
+A correction for complexity is needed.
+
+## 3.4 What does model complexity mean?
+
+There are several non-equivalent notions of complexity.
+
+### Literal number of parameters
+
+A linear regression model with $p$ coefficients has $p$ parameters:
+
+$$
+\hat f(x)=x^T\hat\beta.
+$$
+
+A polynomial regression model of degree $m$ in one variable has $m+1$ coefficients:
+
+$$
+\hat f(x)=\hat\beta_0+\hat\beta_1x+\cdots+\hat\beta_mx^m.
+$$
+
+This notion is useful for simple parametric models, but it is too crude for regularized and nonparametric methods.
+
+### Effective flexibility
+
+Ridge regression with $p$ coefficients still stores $p$ numbers, but the penalty
+
+$$
+\lambda\|\beta\|_2^2
+$$
+
+shrinks directions with weak support from the data. The model behaves as if it has fewer than $p$ fully free parameters. This motivates **effective degrees of freedom**.
+
+### Function-class capacity
+
+A classifier may have a large or infinite number of possible decision boundaries. The relevant question is not only how many numerical parameters are written down, but how many labeling patterns the class can realize. This leads to **VC dimension**.
+
+### Algorithmic and computational complexity
+
+Modern machine learning also has computational complexity: runtime, memory, optimization stability, sensitivity to initialization, and approximation due to iterative training. These affect practical generalization but are not fully captured by classical degrees of freedom or VC dimension.
+
+::: {.theory-box}
+A useful working definition for this course is:
+
+$$
+\text{model complexity} \approx \text{the effective ability of the fitted procedure to adapt to data.}
+$$
+
+This ability can be measured by parameters, traces of smoother matrices, information criteria, validation curves, or capacity measures such as VC dimension.
+:::
+
+## 3.5 Linear smoothers
+
+A large class of regression estimators can be written as
+
+$$
+\hat y = S y,
+$$
+
+where
+
+$$
+y=(y_1,\ldots,y_n)^T,
+$$
+
+$\hat y=(\hat f(x_1),\ldots,\hat f(x_n))^T$, and $S$ is an $n\times n$ matrix called a **smoother matrix** or **hat matrix**.
+
+Examples include:
+
+- ordinary least squares;
+- ridge regression;
+- many spline smoothers;
+- kernel smoothers with fixed bandwidth;
+- local polynomial smoothers under fixed design choices.
+
+When $S$ is fixed after conditioning on the inputs $x_1,\ldots,x_n$, the fitted values are a linear function of the observed responses.
+
+The effective degrees of freedom of a linear smoother are defined by
+
+$$
+\operatorname{df}(S)=\operatorname{tr}(S).
+$$
+
+This trace counts how much the fitted vector responds to the observed response vector. The diagonal entry $S_{ii}$ measures the influence of $y_i$ on its own fitted value $\hat y_i$; it is often called a leverage value.
+
+::: {.theory-box}
+For a linear smoother $\hat y=Sy$,
+
+$$
+\operatorname{df}=\sum_{i=1}^n S_{ii}=\operatorname{tr}(S).
+$$
+
+If $S$ is an orthogonal projection matrix, this trace is exactly the dimension of the projected subspace. If $S$ is a shrinkage matrix, the trace can be non-integer.
+:::
+
+## 3.6 Degrees of freedom through covariance
+
+There is also a more general definition. Suppose
+
+$$
+y_i=h(x_i)+\varepsilon_i,
+\qquad
+\mathbb E[\varepsilon_i]=0,
+\qquad
+\operatorname{Var}(\varepsilon_i)=\sigma^2,
+$$
+
+and assume the design inputs are fixed. For a fitting procedure that produces $\hat y_i$, define
+
+$$
+\operatorname{df}
+=\frac1{\sigma^2}\sum_{i=1}^n
+\operatorname{Cov}(\hat y_i,y_i).
+$$
+
+This definition measures how strongly the fitted values react to the random response values.
+
+If $\hat y=Sy$ and $S$ does not depend on $y$, then
+
+$$
+\operatorname{Cov}(\hat y,y)
+=\operatorname{Cov}(Sy,y)
+=S\operatorname{Cov}(y,y)
+=\sigma^2 S.
+$$
+
+Therefore,
+
+$$
+\sum_{i=1}^n\operatorname{Cov}(\hat y_i,y_i)
+=\sigma^2\operatorname{tr}(S),
+$$
+
+and so
+
+$$
+\operatorname{df}=\operatorname{tr}(S).
+$$
+
+This covariance definition is useful because it extends beyond exact projection matrices.
+
+## 3.7 Ordinary least squares degrees of freedom
+
+Let $X$ be the $n\times p$ design matrix and assume $X$ has full column rank. The ordinary least squares estimator is
+
+$$
+\hat\beta_{\mathrm{OLS}}
+=(X^TX)^{-1}X^Ty.
+$$
+
+The fitted vector is
+
+$$
+\hat y
+=X\hat\beta_{\mathrm{OLS}}
+=X(X^TX)^{-1}X^Ty.
+$$
+
+Define the hat matrix
+
+$$
+H=X(X^TX)^{-1}X^T.
+$$
+
+Then
+
+$$
+\hat y=Hy.
+$$
+
+The matrix $H$ is symmetric and idempotent:
+
+$$
+H^T=H,
+\qquad
+H^2=H.
+$$
+
+Therefore $H$ is the orthogonal projection onto the column space of $X$.
+
+The degrees of freedom are
+
+$$
+\operatorname{df}_{\mathrm{OLS}}
+=\operatorname{tr}(H).
+$$
+
+Using the cyclic trace identity,
+
+$$
+\operatorname{tr}(H)
+=\operatorname{tr}\left(X(X^TX)^{-1}X^T\right)
+=\operatorname{tr}\left((X^TX)^{-1}X^TX\right)
+=\operatorname{tr}(I_p)
+=p.
+$$
+
+If $X$ does not have full column rank, then
+
+$$
+\operatorname{df}_{\mathrm{OLS}}=\operatorname{rank}(X).
+$$
+
+::: {.theory-box}
+OLS uses one full degree of freedom for each independent column direction in $X$. In geometric language, OLS projects $y$ onto $\operatorname{col}(X)$, and the dimension of that subspace is $\operatorname{rank}(X)$.
+:::
+
+## 3.8 Ridge regression degrees of freedom
+
+Ridge regression solves
+
+$$
+\hat\beta_\lambda
+=\arg\min_{\beta\in\mathbb R^p}
+\left\{\|y-X\beta\|_2^2+\lambda\|\beta\|_2^2\right\}.
+$$
+
+The solution is
+
+$$
+\hat\beta_\lambda=(X^TX+\lambda I)^{-1}X^Ty.
+$$
+
+The fitted vector is
+
+$$
+\hat y_\lambda
+=X\hat\beta_\lambda
+=X(X^TX+\lambda I)^{-1}X^Ty.
+$$
+
+Thus ridge regression is a linear smoother with smoother matrix
+
+$$
+H_\lambda=X(X^TX+\lambda I)^{-1}X^T.
+$$
+
+The effective degrees of freedom are
+
+$$
+\operatorname{df}(\lambda)=\operatorname{tr}(H_\lambda).
+$$
+
+To interpret this trace, use the singular value decomposition
+
+$$
+X=UDV^T,
+$$
+
+where the nonzero singular values are
+
+$$
+\sigma_1\ge \sigma_2\ge\cdots\ge\sigma_r>0.
+$$
+
+Then
+
+$$
+X^TX=VD^TDV^T,
+$$
+
+and one can show that
+
+$$
+H_\lambda
+=U\,\operatorname{diag}\left(
+\frac{\sigma_1^2}{\sigma_1^2+\lambda},
+\ldots,
+\frac{\sigma_r^2}{\sigma_r^2+\lambda}
+\right)U^T.
+$$
+
+Therefore
+
+$$
+\boxed{
+\operatorname{df}(\lambda)
+=\sum_{j=1}^r
+\frac{\sigma_j^2}{\sigma_j^2+\lambda}
+}
+$$
+
+Each term
+
+$$
+\frac{\sigma_j^2}{\sigma_j^2+\lambda}
+$$
+
+is a shrinkage factor in the singular-vector direction $u_j$.
+
+- If $\lambda=0$, then each nonzero direction contributes $1$, so $\operatorname{df}(0)=r$.
+- If $\lambda\to\infty$, then each contribution tends to $0$, so $\operatorname{df}(\lambda)\to 0$.
+- If $\sigma_j^2\gg \lambda$, direction $j$ is mostly retained.
+- If $\sigma_j^2\ll \lambda$, direction $j$ is strongly suppressed.
+
+::: {.theory-box}
+Ridge regression does not perform variable selection in the literal sense. All coefficients may remain nonzero. However, it reduces **effective complexity** by shrinking unstable directions. This is why ridge can have fewer effective degrees of freedom than the number of coefficients.
+:::
+
+## 3.9 Interactive module: ridge shrinkage and effective degrees of freedom
+
+The module below shows how the shrinkage factors
+
+$$
+\frac{\sigma_j^2}{\sigma_j^2+\lambda}
+$$
+
+change as $\lambda$ changes. The sum of these factors is the effective degrees of freedom.
+
+::: {.interactive-card}
+<div style="display:grid; gap:0.6rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items:end;">
+  <label>log10 penalty $\lambda$<br>
+    <input id="ch03-ridge-loglambda" type="range" min="-4" max="4" step="0.05" value="0">
+  </label>
+  <div>Current $\lambda$: <strong id="ch03-ridge-lambda-value"></strong></div>
+  <label>singular-value decay<br>
+    <input id="ch03-ridge-decay" type="range" min="0.05" max="0.45" step="0.01" value="0.16">
+  </label>
+  <div>Decay: <strong id="ch03-ridge-decay-value"></strong></div>
+</div>
+<div id="ch03-ridge-df-plot" class="plotly-demo"></div>
+<p id="ch03-ridge-df-summary"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh03RidgeDFExplorer({
+    plotId: "ch03-ridge-df-plot",
+    logLambdaId: "ch03-ridge-loglambda",
+    lambdaValueId: "ch03-ridge-lambda-value",
+    decayId: "ch03-ridge-decay",
+    decayValueId: "ch03-ridge-decay-value",
+    summaryId: "ch03-ridge-df-summary"
+  });
+});
+</script>
+:::
+
+## 3.10 Python example: OLS and ridge degrees of freedom
+
+The following code constructs a correlated design matrix and compares OLS with ridge regression over a range of penalties.
+
+```{python}
+#| label: ch03-python-setup
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+```
+
+```{python}
+#| label: ch03-ridge-df-python
+# Simulate a correlated design matrix
+n = 80
+p = 20
+rho = 0.85
+
+idx = np.arange(p)
+Sigma = rho ** np.abs(idx[:, None] - idx[None, :])
+X = rng.multivariate_normal(np.zeros(p), Sigma, size=n)
+X = X - X.mean(axis=0)
+
+beta_true = np.zeros(p)
+beta_true[:5] = [2.0, -1.5, 1.0, 0.7, -0.5]
+y = X @ beta_true + rng.normal(0, 1.0, size=n)
+y = y - y.mean()
+
+# Singular values of X
+s = np.linalg.svd(X, compute_uv=False)
+
+lambdas = np.logspace(-4, 4, 200)
+df = np.array([np.sum(s**2 / (s**2 + lam)) for lam in lambdas])
+
+fig, ax = plt.subplots(figsize=(7, 4.2))
+ax.semilogx(lambdas, df, linewidth=2)
+ax.set_xlabel(r"ridge penalty $\lambda$")
+ax.set_ylabel("effective degrees of freedom")
+ax.set_title("Ridge effective degrees of freedom")
+ax.grid(True, alpha=0.3)
+plt.show()
+```
+
+At $\lambda=0$, the effective degrees of freedom equal $\operatorname{rank}(X)$, which is at most $p$. As $\lambda$ increases, the effective degrees of freedom decrease continuously.
+
+```{python}
+#| label: ch03-ridge-df-table
+selected_lambdas = [0, 0.01, 0.1, 1, 10, 100, 1000]
+rows = []
+for lam in selected_lambdas:
+    if lam == 0:
+        df_lam = np.linalg.matrix_rank(X)
+    else:
+        df_lam = np.sum(s**2 / (s**2 + lam))
+    rows.append({"lambda": lam, "effective_df": df_lam})
+
+pd.DataFrame(rows)
+```
+
+## 3.11 Residual degrees of freedom and variance estimation
+
+In OLS, the residual vector is
+
+$$
+\hat\varepsilon=y-\hat y=(I-H)y.
+$$
+
+If the linear model assumptions hold, an unbiased estimate of the noise variance is
+
+$$
+\hat\sigma^2
+=\frac{\|y-X\hat\beta\|_2^2}{n-p}.
+$$
+
+The denominator $n-p$ is the residual degrees of freedom. More generally, for a smoother $S$, a common approximation is
+
+$$
+\hat\sigma^2
+\approx
+\frac{\|y-Sy\|_2^2}{n-\operatorname{tr}(S)}.
+$$
+
+For some smoothers, a more refined denominator uses
+
+$$
+\operatorname{tr}\{(I-S)^T(I-S)\}
+$$
+
+or related quantities. The main idea is unchanged: a more flexible fit leaves fewer degrees of freedom to estimate noise.
+
+## 3.12 Optimism and Mallows-type corrections
+
+Let the training mean squared error be
+
+$$
+\operatorname{MSE}_{\text{train}}
+=\frac1n\|y-\hat y\|_2^2.
+$$
+
+A Mallows-type estimate of test error for a model with degrees of freedom $d$ is
+
+$$
+C_p
+=\operatorname{MSE}_{\text{train}}
++\frac{2\hat\sigma^2 d}{n}.
+$$
+
+Some versions subtract a constant $\hat\sigma^2$ depending on whether the criterion estimates prediction error or excess error. Since constants do not affect model selection among candidates fit to the same response, the important term is the penalty
+
+$$
+\frac{2\hat\sigma^2 d}{n}.
+$$
+
+This correction says that a model with more degrees of freedom must reduce training error enough to justify its additional flexibility.
+
+::: {.callout-note}
+Many criteria have the same structure:
+
+$$
+\text{estimated test error}
+=\text{training fit term}+\text{complexity penalty}.
+$$
+
+The difference is how the fit term and penalty are derived.
+:::
+
+## 3.13 AIC, BIC, and MDL
+
+For likelihood-based models, suppose $\hat\theta$ is the maximum likelihood estimate and
+
+$$
+\ell(\hat\theta)
+=\log p(y\mid X,\hat\theta)
+$$
+
+is the maximized log-likelihood.
+
+The Akaike information criterion is
+
+$$
+\operatorname{AIC}
+=-2\ell(\hat\theta)+2d,
+$$
+
+where $d$ is the number of estimated parameters or an effective degrees-of-freedom approximation.
+
+The Bayesian information criterion is
+
+$$
+\operatorname{BIC}
+=-2\ell(\hat\theta)+d\log n.
+$$
+
+AIC and BIC both reward high likelihood and penalize complexity, but BIC penalizes complexity more strongly for large $n$ because $\log n$ grows.
+
+A minimum description length viewpoint interprets learning as compression. A good model should encode the data using a short description:
+
+$$
+\text{description length}
+=\text{cost to describe model}+\text{cost to describe residual errors}.
+$$
+
+In this view, overfitting is inefficient because the model spends too many bits describing noise.
+
+### AIC vs BIC intuition
+
+AIC is often associated with predictive accuracy: it tries to estimate out-of-sample predictive performance. BIC is often associated with model identification under stronger assumptions: if the true model is among the candidates and regularity conditions hold, BIC tends to favor the true finite-dimensional model as $n$ grows.
+
+For applied machine learning, neither criterion should be used mechanically. Cross-validation and external validation often provide more direct evidence of prediction quality.
+
+## 3.14 Cross-validation
+
+When a separate validation set is too expensive, we can reuse the training data through cross-validation.
+
+### $K$-fold cross-validation
+
+Partition the data into $K$ approximately equal folds
+
+$$
+\mathcal I_1,\ldots,\mathcal I_K.
+$$
+
+For each fold $k$:
+
+1. fit the model on all data except fold $k$;
+2. evaluate prediction error on fold $k$.
+
+The $K$-fold cross-validation estimate is
+
+$$
+\operatorname{CV}_K
+=\frac1n\sum_{k=1}^K
+\sum_{i\in\mathcal I_k}
+L\left(y_i,\hat f^{(-k)}(x_i)\right),
+$$
+
+where $\hat f^{(-k)}$ is trained without fold $k$.
+
+Common choices are $K=5$ and $K=10$.
+
+### Leave-one-out cross-validation
+
+Leave-one-out cross-validation uses $K=n$ folds:
+
+$$
+\operatorname{LOOCV}
+=\frac1n\sum_{i=1}^n
+L\left(y_i,\hat f^{(-i)}(x_i)\right).
+$$
+
+For linear smoothers under squared loss, LOOCV can be computed efficiently:
+
+$$
+\operatorname{LOOCV}
+=\frac1n\sum_{i=1}^n
+\left(\frac{y_i-\hat y_i}{1-S_{ii}}\right)^2.
+$$
+
+This formula avoids refitting the model $n$ times.
+
+### Generalized cross-validation
+
+Generalized cross-validation replaces the individual leverage values $S_{ii}$ by their average:
+
+$$
+\operatorname{GCV}
+=\frac{\frac1n\|y-Sy\|_2^2}
+{\left(1-\frac{\operatorname{tr}(S)}{n}\right)^2}.
+$$
+
+GCV is especially useful for smoothers and ridge-type estimators.
+
+::: {.theory-box}
+Cross-validation estimates prediction error by repeatedly turning part of the training data into pseudo-test data. It is not magic: it still has variance, can be unstable for small samples, and must be nested properly when there are many hyperparameters.
+:::
+
+## 3.15 Bootstrap estimates of prediction error
+
+The bootstrap generates many resampled training sets by sampling $n$ observations with replacement from the original data. For each bootstrap sample $b$:
+
+1. fit the model on the bootstrap sample;
+2. evaluate it on observations not included in that bootstrap sample, called out-of-bag observations.
+
+A bootstrap estimate of prediction error averages these out-of-bag errors.
+
+A classical refinement is the $.632$ bootstrap estimate, motivated by the fact that a bootstrap sample contains about
+
+$$
+1-e^{-1}\approx 0.632
+$$
+
+of the distinct original observations. The remaining fraction is about
+
+$$
+e^{-1}\approx 0.368.
+$$
+
+Bootstrap methods can be useful when data are limited, but they must be applied carefully for dependent data, clustered data, or time-indexed data.
+
+## 3.16 Interactive module: training, validation, and complexity penalties
+
+The next interactive module shows a conceptual validation curve. The training error decreases with model complexity, while validation/test error typically has a U-shape. The AIC-like and BIC-like curves add different complexity penalties to training error.
+
+::: {.interactive-card}
+<div style="display:grid; gap:0.6rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items:end;">
+  <label>sample size $n$<br>
+    <input id="ch03-val-n" type="range" min="30" max="500" step="10" value="120">
+  </label>
+  <div>$n$: <strong id="ch03-val-n-value"></strong></div>
+  <label>noise level $\sigma$<br>
+    <input id="ch03-val-noise" type="range" min="0.1" max="2.0" step="0.05" value="0.7">
+  </label>
+  <div>$\sigma$: <strong id="ch03-val-noise-value"></strong></div>
+</div>
+<div id="ch03-validation-plot" class="plotly-demo"></div>
+<p id="ch03-validation-summary"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh03ValidationCurveExplorer({
+    plotId: "ch03-validation-plot",
+    nId: "ch03-val-n",
+    nValueId: "ch03-val-n-value",
+    noiseId: "ch03-val-noise",
+    noiseValueId: "ch03-val-noise-value",
+    summaryId: "ch03-validation-summary"
+  });
+});
+</script>
+:::
+
+## 3.17 Python example: polynomial model selection
+
+In this example, the true regression function is nonlinear. We fit polynomial models of different degrees and compare training, validation, and test errors.
+
+```{python}
+#| label: ch03-poly-selection
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.metrics import mean_squared_error
+from sklearn.model_selection import train_test_split
+
+rng = np.random.default_rng(2026)
+
+def f_true(x):
+    return np.sin(2 * np.pi * x) + 0.5 * np.cos(5 * np.pi * x)
+
+n = 240
+x = rng.uniform(0, 1, size=n)
+y = f_true(x) + rng.normal(0, 0.35, size=n)
+
+x_train_val, x_test, y_train_val, y_test = train_test_split(
+    x, y, test_size=0.25, random_state=1
+)
+x_train, x_val, y_train, y_val = train_test_split(
+    x_train_val, y_train_val, test_size=0.33, random_state=2
+)
+
+degrees = range(1, 21)
+records = []
+
+for deg in degrees:
+    model = make_pipeline(PolynomialFeatures(degree=deg, include_bias=True), LinearRegression())
+    model.fit(x_train.reshape(-1, 1), y_train)
+    train_mse = mean_squared_error(y_train, model.predict(x_train.reshape(-1, 1)))
+    val_mse = mean_squared_error(y_val, model.predict(x_val.reshape(-1, 1)))
+    test_mse = mean_squared_error(y_test, model.predict(x_test.reshape(-1, 1)))
+    records.append({"degree": deg, "train_mse": train_mse, "val_mse": val_mse, "test_mse": test_mse})
+
+selection_df = pd.DataFrame(records)
+selection_df.head()
+```
+
+```{python}
+#| label: ch03-poly-selection-plot
+#| fig-cap: "Training error tends to decrease with complexity, while validation and test error often have a U-shape."
+fig, ax = plt.subplots(figsize=(7, 4.2))
+ax.plot(selection_df["degree"], selection_df["train_mse"], marker="o", label="train")
+ax.plot(selection_df["degree"], selection_df["val_mse"], marker="o", label="validation")
+ax.plot(selection_df["degree"], selection_df["test_mse"], marker="o", label="test")
+ax.set_xlabel("polynomial degree")
+ax.set_ylabel("mean squared error")
+ax.set_title("Model selection with a validation set")
+ax.grid(True, alpha=0.3)
+ax.legend()
+plt.show()
+```
+
+```{python}
+#| label: ch03-poly-best
+best_val_degree = int(selection_df.loc[selection_df["val_mse"].idxmin(), "degree"])
+best_test_degree = int(selection_df.loc[selection_df["test_mse"].idxmin(), "degree"])
+
+best_val_degree, best_test_degree
+```
+
+The best validation degree may not exactly equal the best test degree because the validation set is random. The purpose of validation is not to reveal the truth perfectly; it is to provide a disciplined estimate of future performance without using the test set.
+
+## 3.18 Information criteria in Gaussian regression
+
+For Gaussian linear regression with residual sum of squares
+
+$$
+\operatorname{RSS}=\sum_{i=1}^n(y_i-\hat y_i)^2,
+$$
+
+one common form of AIC and BIC is, up to constants independent of the model,
+
+$$
+\operatorname{AIC}
+=n\log\left(\frac{\operatorname{RSS}}{n}\right)+2d,
+$$
+
+and
+
+$$
+\operatorname{BIC}
+=n\log\left(\frac{\operatorname{RSS}}{n}\right)+d\log n.
+$$
+
+For polynomial regression of degree $m$ in one variable, the literal parameter count is
+
+$$
+d=m+1.
+$$
+
+For ridge regression, one may replace $d$ by the effective degrees of freedom
+
+$$
+d_\lambda=\operatorname{tr}(H_\lambda).
+$$
+
+```{python}
+#| label: ch03-aic-bic-poly
+n_train = len(x_train)
+criteria_records = []
+
+for deg in degrees:
+    model = make_pipeline(PolynomialFeatures(degree=deg, include_bias=True), LinearRegression())
+    model.fit(x_train.reshape(-1, 1), y_train)
+    pred = model.predict(x_train.reshape(-1, 1))
+    rss = np.sum((y_train - pred) ** 2)
+    d = deg + 1
+    aic = n_train * np.log(rss / n_train) + 2 * d
+    bic = n_train * np.log(rss / n_train) + d * np.log(n_train)
+    criteria_records.append({"degree": deg, "rss": rss, "aic": aic, "bic": bic})
+
+criteria_df = pd.DataFrame(criteria_records)
+criteria_df.loc[[criteria_df["aic"].idxmin(), criteria_df["bic"].idxmin()]]
+```
+
+AIC and BIC do not always choose the same model. BIC often favors a simpler model, especially when $n$ is large.
+
+## 3.19 Hyperparameters and regularization paths
+
+A **parameter** is learned directly during model fitting. A **hyperparameter** controls the learning procedure.
+
+Examples:
+
+| Model family | Parameters | Hyperparameters |
+|---|---|---|
+| Ridge regression | coefficients $\beta$ | penalty $\lambda$ |
+| Lasso | coefficients $\beta$ | penalty $\lambda$ |
+| Spline model | basis coefficients | number of knots, penalty |
+| Kernel smoothing | fitted local averages | bandwidth |
+| Random forest | tree splits | number of trees, depth, feature subsampling |
+| Neural network | weights and biases | architecture, learning rate, dropout, weight decay |
+
+A **regularization path** studies the fitted model as the hyperparameter changes. For ridge regression:
+
+$$
+\lambda\downarrow 0
+\quad\Rightarrow\quad
+\text{more flexible fit},
+$$
+
+while
+
+$$
+\lambda\uparrow\infty
+\quad\Rightarrow\quad
+\text{more shrinkage and lower effective degrees of freedom}.
+$$
+
+Hyperparameter tuning should be done with validation or cross-validation, not with the final test set.
+
+## 3.20 VC dimension: capacity for classification
+
+Degrees of freedom are natural for regression smoothers, but classification requires another language. VC theory studies the capacity of a class of binary classifiers.
+
+Let
+
+$$
+\mathcal H=\{h:\mathcal X\to\{0,1\}\}
+$$
+
+be a hypothesis class. Given points
+
+$$
+x_1,\ldots,x_n\in\mathcal X,
+$$
+
+we say that $\mathcal H$ **shatters** these points if for every binary labeling
+
+$$
+y_1,\ldots,y_n\in\{0,1\},
+$$
+
+there exists some $h\in\mathcal H$ such that
+
+$$
+h(x_i)=y_i
+\qquad
+\text{for all }i=1,\ldots,n.
+$$
+
+The **VC dimension** of $\mathcal H$ is the largest $n$ such that some set of $n$ points can be shattered by $\mathcal H$.
+
+If sets of arbitrarily large finite size can be shattered, then
+
+$$
+\operatorname{VCdim}(\mathcal H)=\infty.
+$$
+
+::: {.theory-box}
+VC dimension measures the maximum number of points on which a classifier class can realize all possible labelings. It is not the same as the number of fitted parameters, although the two are related for many classical model families.
+:::
+
+### Examples
+
+1. **Threshold classifiers on the line.**  
+   Let
+   $$
+   \mathcal H=\{x\mapsto \mathbb 1(x\ge t):t\in\mathbb R\}.
+   $$
+   This class can shatter one point but not two arbitrary points. Its VC dimension is $1$.
+
+2. **Intervals on the line.**  
+   Let
+   $$
+   \mathcal H=\{x\mapsto \mathbb 1(a\le x\le b):a\le b\}.
+   $$
+   This class can shatter two points but cannot shatter three ordered points, because the labeling $1,0,1$ cannot be represented by one interval. Its VC dimension is $2$.
+
+3. **Affine linear classifiers in $\mathbb R^d$.**  
+   Let
+   $$
+   \mathcal H=\{x\mapsto \mathbb 1(w^Tx+b\ge 0):w\in\mathbb R^d,b\in\mathbb R\}.
+   $$
+   The VC dimension is $d+1$.
+
+Thus lines in $\mathbb R^2$ have VC dimension $3$: they can shatter three points in general position, but not four points in all possible labelings.
+
+## 3.21 Growth functions and Sauer-type behavior
+
+For a hypothesis class $\mathcal H$, the growth function is
+
+$$
+\Pi_{\mathcal H}(n)
+=\max_{x_1,\ldots,x_n}
+\left|\{(h(x_1),\ldots,h(x_n)):h\in\mathcal H\}\right|.
+$$
+
+This is the maximum number of distinct labelings that $\mathcal H$ can realize on $n$ points.
+
+The maximum possible value is
+
+$$
+2^n.
+$$
+
+If
+
+$$
+\Pi_{\mathcal H}(n)=2^n,
+$$
+
+then some set of $n$ points is shattered.
+
+For affine hyperplanes in $\mathbb R^d$ with points in general position, the number of dichotomies is
+
+$$
+2\sum_{j=0}^{d}\binom{n-1}{j},
+$$
+
+with the convention that this equals $2^n$ when $n\le d+1$.
+
+## 3.22 Interactive module: VC dimension and growth
+
+This module compares the maximum number of labelings $2^n$ with the number achievable by affine hyperplanes in $\mathbb R^d$ for points in general position.
+
+::: {.interactive-card}
+<div style="display:grid; gap:0.6rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items:end;">
+  <label>dimension $d$<br>
+    <input id="ch03-vc-d" type="range" min="1" max="8" step="1" value="2">
+  </label>
+  <div>$d$: <strong id="ch03-vc-d-value"></strong></div>
+  <label>maximum number of points shown<br>
+    <input id="ch03-vc-nmax" type="range" min="3" max="16" step="1" value="10">
+  </label>
+  <div>$n_{\max}$: <strong id="ch03-vc-nmax-value"></strong></div>
+</div>
+<div id="ch03-vc-growth-plot" class="plotly-demo"></div>
+<p id="ch03-vc-growth-summary"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh03VCGrowthExplorer({
+    plotId: "ch03-vc-growth-plot",
+    dId: "ch03-vc-d",
+    dValueId: "ch03-vc-d-value",
+    nMaxId: "ch03-vc-nmax",
+    nMaxValueId: "ch03-vc-nmax-value",
+    summaryId: "ch03-vc-growth-summary"
+  });
+});
+</script>
+:::
+
+## 3.23 VC bounds and generalization
+
+A typical VC-style uniform convergence statement has the following form. With probability at least $1-\delta$, for all classifiers $h\in\mathcal H$,
+
+$$
+R(h)
+\le
+\widehat R_n(h)
++ C\sqrt{\frac{h_{\mathrm{VC}}\log(n/h_{\mathrm{VC}})+\log(1/\delta)}{n}},
+$$
+
+where:
+
+- $R(h)$ is the true classification risk;
+- $\widehat R_n(h)$ is the empirical training error;
+- $h_{\mathrm{VC}}=\operatorname{VCdim}(\mathcal H)$;
+- $C$ is a universal constant whose exact value depends on the version of the bound.
+
+The important qualitative message is:
+
+$$
+\text{generalization gap}
+\sim
+\sqrt{\frac{\text{capacity}}{\text{sample size}}}.
+$$
+
+Thus, a larger hypothesis class needs more data to generalize reliably.
+
+::: {.callout-warning}
+Classical VC bounds are often too loose to predict the exact performance of modern deep networks. However, they remain conceptually important: they explain why capacity control, sample size, margins, regularization, and validation matter.
+:::
+
+## 3.24 Structural risk minimization
+
+Structural risk minimization organizes hypothesis classes into nested families
+
+$$
+\mathcal H_1\subseteq\mathcal H_2\subseteq\cdots,
+$$
+
+with increasing capacity. Instead of minimizing training error alone, we minimize a penalized bound:
+
+$$
+\widehat R_n(h)+\operatorname{complexity}(\mathcal H_m,n,\delta).
+$$
+
+This is the classification analogue of balancing fit and complexity.
+
+Examples of nested classes include:
+
+- polynomial classifiers with increasing degree;
+- linear classifiers with increasing feature maps;
+- neural networks with increasing width or depth;
+- margin classifiers with decreasing margin constraints;
+- kernels with increasingly flexible bandwidths.
+
+## 3.25 Python example: VC growth for hyperplanes
+
+```{python}
+#| label: ch03-vc-growth-python
+import math
+
+def hyperplane_dichotomies(n, d):
+    """Maximum dichotomies of n points in general position by affine hyperplanes in R^d."""
+    if n <= d + 1:
+        return 2 ** n
+    return 2 * sum(math.comb(n - 1, j) for j in range(d + 1))
+
+rows = []
+for d in [1, 2, 3, 5]:
+    for n_points in range(1, 13):
+        rows.append({
+            "dimension": d,
+            "n_points": n_points,
+            "all_labelings": 2 ** n_points,
+            "hyperplane_labelings": hyperplane_dichotomies(n_points, d)
+        })
+
+vc_df = pd.DataFrame(rows)
+vc_df.head(12)
+```
+
+```{python}
+#| label: ch03-vc-growth-plot-python
+#| fig-cap: "Affine hyperplanes shatter up to d+1 points in general position; after that, not all labelings are achievable."
+fig, ax = plt.subplots(figsize=(7, 4.2))
+for d in [1, 2, 3, 5]:
+    sub = vc_df[vc_df["dimension"] == d]
+    ax.plot(sub["n_points"], sub["hyperplane_labelings"], marker="o", label=f"R^{d}")
+ax.plot(range(1, 13), [2 ** n_points for n_points in range(1, 13)], linestyle="--", label="all labelings")
+ax.set_yscale("log")
+ax.set_xlabel("number of points n")
+ax.set_ylabel("number of labelings, log scale")
+ax.set_title("Growth of labelings by affine hyperplanes")
+ax.grid(True, alpha=0.3)
+ax.legend()
+plt.show()
+```
+
+## 3.26 Comparing complexity tools
+
+| Tool | Main setting | Complexity idea | Strength | Limitation |
+|---|---|---|---|---|
+| Parameter count | Parametric models | Number of fitted coefficients | Simple and interpretable | Fails for shrinkage and nonparametric models |
+| Effective df | Linear smoothers and regularized regression | Trace of fitting matrix | Continuous complexity measure | Not universal for all algorithms |
+| AIC | Likelihood models | Fit plus $2d$ penalty | Useful for prediction-oriented comparison | Requires likelihood and regularity assumptions |
+| BIC | Likelihood models | Fit plus $d\log n$ penalty | Stronger penalty; model-identification flavor | Can underfit for pure prediction tasks |
+| Cross-validation | Broad predictive modeling | Empirical future-error estimate | Direct and flexible | Computational cost; variance; leakage risk |
+| Bootstrap | Small-sample error estimation | Resampling approximation | Useful when data are limited | Can fail under dependence or distribution shift |
+| VC dimension | Classification theory | Shattering capacity | Foundational generalization theory | Bounds may be loose in modern ML |
+
+## 3.27 AI-assisted learning box
+
+::: {.ai-box}
+**Prompt 1: Check the ridge derivation.**  
+I derived that ridge regression has smoother matrix $H_\lambda=X(X^TX+\lambda I)^{-1}X^T$ and effective degrees of freedom $\operatorname{tr}(H_\lambda)=\sum_j \sigma_j^2/(\sigma_j^2+\lambda)$. Explain every algebra step using the SVD $X=UDV^T$. Also identify the matrix dimensions.
+:::
+
+::: {.ai-box}
+**Prompt 2: Find a model-selection mistake.**  
+A student fits 50 models, chooses the best one using the test set, and reports that test error as the final generalization error. Explain what is wrong and rewrite the workflow using training, validation, and test sets.
+:::
+
+::: {.ai-box}
+**Prompt 3: Compare AIC, BIC, and cross-validation.**  
+Give one situation where AIC may choose a more complex model than BIC. Then give one situation where cross-validation is preferable to both. Include assumptions and limitations.
+:::
+
+::: {.ai-box}
+**Prompt 4: VC dimension check.**  
+Explain why affine linear classifiers in $\mathbb R^2$ can shatter three points in general position but cannot shatter every set of four points. Give a drawing-based explanation and a formula-based explanation.
+:::
+
+::: {.callout-warning}
+When using AI tools for this chapter, watch for two common errors:
+
+1. confusing the literal number of coefficients with effective degrees of freedom;
+2. stating VC dimension results without specifying the hypothesis class carefully.
+
+Always ask the tool to define the class $\mathcal H$ and the data geometry before accepting a VC-dimension claim.
+:::
+
+## 3.28 Common pitfalls
+
+1. **Using the test set for model selection.**  
+   This invalidates the final test estimate.
+
+2. **Comparing training errors across model classes.**  
+   More flexible models almost always win on training error.
+
+3. **Counting ridge coefficients as the full complexity.**  
+   Ridge keeps all coefficients but shrinks them; effective df is smaller than the literal parameter count.
+
+4. **Assuming AIC/BIC always agree.**  
+   They have different penalties and different asymptotic motivations.
+
+5. **Using ordinary cross-validation under dependence.**  
+   Random folds may be inappropriate for clustered, grouped, spatial, or time-dependent data.
+
+6. **Treating VC bounds as precise performance predictions.**  
+   VC theory gives foundational guarantees but often loose numerical bounds.
+
+## 3.29 Exercises
+
+### Conceptual exercises
+
+1. Explain why training error is usually an optimistic estimate of future test error.
+
+2. Give an example of a model with many literal parameters but small effective degrees of freedom.
+
+3. Explain the difference between validation error and test error.
+
+4. Why does BIC penalize model complexity more strongly than AIC when $n$ is large?
+
+5. Explain the meaning of shattering in your own words.
+
+### Mathematical exercises
+
+6. Let
+
+$$
+H=X(X^TX)^{-1}X^T.
+$$
+
+Assume $X$ has full column rank. Prove that $H^2=H$ and $H^T=H$.
+
+7. Prove that
+
+$$
+\operatorname{tr}\left(X(X^TX)^{-1}X^T\right)=p.
+$$
+
+8. Let $X=UDV^T$. Derive
+
+$$
+H_\lambda
+=U\operatorname{diag}\left(\frac{\sigma_j^2}{\sigma_j^2+\lambda}\right)U^T.
+$$
+
+9. Show that $\operatorname{df}(\lambda)$ is a decreasing function of $\lambda$.
+
+10. For interval classifiers on $\mathbb R$, prove that the VC dimension is $2$.
+
+### Computational exercises
+
+11. Simulate polynomial regression data and compare the degree chosen by validation error, AIC, and BIC.
+
+12. Implement ridge regression from scratch and plot $\operatorname{df}(\lambda)$ against $\lambda$.
+
+13. Use the efficient LOOCV formula for ridge regression and compare it with explicit leave-one-out refitting.
+
+14. Simulate binary classification in $\mathbb R^2$ and test which labelings of four points can be realized by linear classifiers.
+
+15. Use repeated $K$-fold cross-validation to show how the selected hyperparameter varies across random splits.
+
+## 3.30 Mini project: complexity audit of a model family
+
+Choose one model family:
+
+- polynomial regression;
+- ridge/lasso regression;
+- spline regression;
+- kernel ridge regression;
+- logistic regression with polynomial features;
+- random forest;
+- neural network with weight decay.
+
+Write a short report with the following structure.
+
+1. **Data and task.** Describe the dataset, target, and evaluation metric.
+2. **Model family.** Identify parameters and hyperparameters.
+3. **Complexity scale.** Define a complexity axis such as degree, $\lambda$, number of knots, depth, or hidden units.
+4. **Training vs validation curve.** Plot both against complexity.
+5. **Selection rule.** Choose a model using validation or cross-validation.
+6. **Final test estimate.** Evaluate the selected model once on held-out test data.
+7. **Interpretation.** Explain whether underfitting or overfitting appears.
+8. **AI reflection.** Include one AI-generated suggestion you rejected or corrected, and explain why.
+
+## 3.31 Chapter summary
+
+This chapter introduced several complementary ways to measure and control model complexity.
+
+- Training error is optimistic because the model is evaluated on the same data used to fit it.
+- Validation, cross-validation, and bootstrap estimate future performance by holding out or resampling data.
+- OLS has degrees of freedom equal to $\operatorname{rank}(X)$.
+- Ridge regression has effective degrees of freedom
+
+$$
+\operatorname{df}(\lambda)
+=\sum_j\frac{\sigma_j^2}{\sigma_j^2+\lambda}.
+$$
+
+- AIC, BIC, and MDL balance fit and complexity through different penalties.
+- VC dimension measures the shattering capacity of a classifier class.
+- Generalization theory formalizes the principle that larger model classes require more data or stronger regularization.
+
+Chapter 4 begins Part II by revisiting ordinary least squares assumptions and diagnostics. This prepares us for generalized linear models, where the response distribution and link function are adapted to the data type.
+
+## References
+
+This chapter is closely connected to the treatment of model complexity, effective degrees of freedom, cross-validation, and statistical learning in @hastie2009elements. For a probabilistic machine-learning perspective, see @bishop2006pattern and @murphy2012probabilistic.

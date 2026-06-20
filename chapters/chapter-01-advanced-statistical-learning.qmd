@@ -1,0 +1,788 @@
+---
+title: "Chapter 1. What Is Advanced Statistical Learning?"
+subtitle: "Models, Risk, Algorithms, and the Advanced ML Viewpoint"
+---
+
+::: {.hero-box}
+**Part I. Foundations of Advanced Statistical Learning**  
+This chapter sets the language for the whole course. We begin with data, probability, loss, risk, and learning algorithms. Then we explain how advanced statistical learning differs from a first course in machine learning: the main questions are not only *how to fit a model*, but also *why the model generalizes, how uncertain its predictions are, what structure it assumes, and how computation changes the answer*.
+:::
+
+## Chapter learning objectives
+
+After studying this chapter, students should be able to:
+
+1. describe supervised and unsupervised learning using random variables and probability distributions;
+2. distinguish a **probability model**, a **function model**, and a **learning algorithm**;
+3. define loss, risk, empirical risk, test error, and generalization gap;
+4. derive the Bayes predictor for squared-error regression and the Bayes classifier for classification;
+5. explain parametric, semiparametric, and nonparametric model classes;
+6. identify the roles of inductive bias, approximation error, estimation error, and optimization error;
+7. use Python to simulate a learning problem and compare simple model classes;
+8. use AI tools productively while still checking formulas, assumptions, and code.
+
+::: {.callout-note}
+This chapter is a bridge from **Machine Learning and Statistical Learning Theory I** to **Machine Learning and Statistical Learning Theory II**. The first course gives the main model families. This second course studies the deeper structures behind them: complexity, generalized models, smoothing, Bayesian inference, kernels, latent variables, sampling, Gaussian processes, graphical models, and topology.
+:::
+
+## 1.1 Data as samples from random variables
+
+Let $X$ be an input random vector and let $Y$ be an output random variable. In a supervised learning problem, we observe training data
+
+$$
+\mathcal D_n = \{(x_i,y_i)\}_{i=1}^n,
+$$
+
+where each pair $(x_i,y_i)$ is treated as one realization of a random pair $(X,Y)$ with joint distribution $P$ on $\mathcal X \times \mathcal C$. Usually,
+
+$$
+\mathcal X \subseteq \mathbb R^d,
+$$
+
+and the output space $\mathcal C$ depends on the task:
+
+$$
+\mathcal C = \mathbb R \quad \text{for regression},
+$$
+
+while
+
+$$
+\mathcal C = \{1,2,\ldots,K\} \quad \text{for classification}.
+$$
+
+The central assumption is not that the training data are perfect. Rather, the assumption is that the training data provide information about a stable probability law. In the simplest theoretical setting, the training pairs are independent and identically distributed:
+
+$$
+(X_1,Y_1),\ldots,(X_n,Y_n) \overset{\mathrm{iid}}{\sim} P.
+$$
+
+This assumption is powerful because it allows us to use probability theory to reason about the behavior of algorithms on unseen data. It is also restrictive. Later chapters will discuss situations where independence, identical distribution, linearity, Gaussian noise, or fixed-dimensional Euclidean structure may fail.
+
+::: {.theory-box}
+**Three objects to separate carefully.**
+
+1. The **data** $\mathcal D_n$ are observed.
+2. The **distribution** $P$ of $(X,Y)$ is usually unknown.
+3. The **learning algorithm** uses $\mathcal D_n$ to produce a fitted predictor $\hat f$.
+
+Many mistakes in machine learning come from confusing these three levels.
+:::
+
+## 1.2 Probability models, function models, and algorithms
+
+There are three complementary views of learning.
+
+### Probability-model view
+
+A probability model specifies a joint law or conditional law. In supervised learning, we often factor the joint distribution as
+
+$$
+P(X,Y) = P(Y\mid X)P(X).
+$$
+
+For prediction, the most important part is often the conditional distribution $P(Y\mid X=x)$. For example:
+
+- linear regression often assumes $Y\mid X=x \sim N(\beta^T x,\sigma^2)$;
+- logistic regression assumes $Y\mid X=x \sim \mathrm{Bernoulli}(p(x))$ with $\log(p(x)/(1-p(x)))=\beta^T x$;
+- a Gaussian process model places a distribution over the unknown regression function itself.
+
+The probability-model view is especially important for uncertainty quantification, Bayesian inference, graphical models, and generative modeling. See @bishop2006pattern and @murphy2022probabilistic for broad probabilistic treatments.
+
+### Function-model view
+
+A function model specifies a class of candidate predictors
+
+$$
+\mathcal F = \{f: \mathcal X \to \mathcal A\},
+$$
+
+where $\mathcal A$ is the action or prediction space. For regression, $\mathcal A=\mathbb R$. For classification, $\mathcal A=\{1,\ldots,K\}$ or $\mathcal A=\Delta^{K-1}$ if the model returns class probabilities.
+
+Examples of function classes include:
+
+$$
+\mathcal F_{\mathrm{linear}} = \{x\mapsto \beta_0+\beta^T x: \beta\in\mathbb R^d\},
+$$
+
+polynomial models,
+
+$$
+\mathcal F_{\mathrm{poly},m} = \{x\mapsto \sum_{|\alpha|\le m} \beta_\alpha x^\alpha\},
+$$
+
+spline models,
+
+$$
+\mathcal F_{\mathrm{spline}} = \left\{x\mapsto \sum_{j=1}^M \beta_j h_j(x)\right\},
+$$
+
+and reproducing-kernel Hilbert-space models,
+
+$$
+\mathcal F_{\mathcal H} = \{f\in \mathcal H_K: \|f\|_{\mathcal H_K}<\infty\}.
+$$
+
+The function-model view is especially important for approximation, regularization, complexity, and generalization.
+
+### Algorithmic view
+
+A learning algorithm is a rule
+
+$$
+\mathcal A_n : (\mathcal X\times \mathcal C)^n \to \mathcal F
+$$
+
+that maps data to a fitted predictor:
+
+$$
+\hat f = \mathcal A_n(\mathcal D_n).
+$$
+
+The algorithm may use optimization, linear algebra, dynamic programming, sampling, or numerical approximation. In advanced ML, this algorithmic layer matters because different algorithms may search the same model class differently. For example, the same empirical-risk objective may lead to different fitted models if the optimization is nonconvex, regularized differently, initialized differently, or stopped early.
+
+## 1.3 Loss and risk
+
+A prediction is useful only relative to a goal. We encode the goal with a **loss function**
+
+$$
+L(a,y),
+$$
+
+where $a$ is the prediction or action and $y$ is the observed outcome. Common examples are:
+
+$$
+L(a,y)=(a-y)^2 \quad \text{squared loss},
+$$
+
+$$
+L(a,y)=|a-y| \quad \text{absolute loss},
+$$
+
+$$
+L(a,y)=\mathbf 1\{a\ne y\} \quad \text{zero-one classification loss},
+$$
+
+and for probabilistic classification,
+
+$$
+L(q,y)=-\log q_y,
+$$
+
+where $q_y$ is the predicted probability assigned to the true class $y$.
+
+The **population risk** of a predictor $f$ is
+
+$$
+R(f)=\mathbb E_{(X,Y)\sim P}\left[L(f(X),Y)\right].
+$$
+
+This is the true target, but $P$ is unknown. Therefore, we usually minimize the **empirical risk**
+
+$$
+\hat R_n(f)=\frac{1}{n}\sum_{i=1}^n L(f(x_i),y_i).
+$$
+
+Empirical risk minimization chooses
+
+$$
+\hat f \in \arg\min_{f\in \mathcal F} \hat R_n(f).
+$$
+
+Regularized empirical risk minimization chooses
+
+$$
+\hat f \in \arg\min_{f\in \mathcal F}\left\{\hat R_n(f)+\lambda \Omega(f)\right\},
+$$
+
+where $\Omega(f)$ penalizes complexity and $\lambda\ge 0$ controls the strength of regularization.
+
+::: {.callout-important}
+Minimizing training error is not the same as minimizing population risk. The central theoretical problem of statistical learning is to understand when
+
+$$
+\hat R_n(\hat f) \approx R(\hat f).
+$$
+
+The difference between training performance and future performance is the **generalization problem**.
+:::
+
+## 1.4 The Bayes predictor
+
+Before studying algorithms, it is useful to ask: what is the best possible prediction rule if the distribution $P$ were known?
+
+### Regression under squared error
+
+Assume $Y\in\mathbb R$ and use squared loss
+
+$$
+L(a,Y)=(a-Y)^2.
+$$
+
+For a fixed input value $X=x$, the best prediction is the number $a$ minimizing
+
+$$
+\mathbb E[(a-Y)^2\mid X=x].
+$$
+
+We can expand:
+
+$$
+\mathbb E[(a-Y)^2\mid X=x]
+=\mathbb E[(a-\mu(x)+\mu(x)-Y)^2\mid X=x],
+$$
+
+where
+
+$$
+\mu(x)=\mathbb E[Y\mid X=x].
+$$
+
+The cross term vanishes because
+
+$$
+\mathbb E[Y-\mu(x)\mid X=x]=0.
+$$
+
+Therefore,
+
+$$
+\mathbb E[(a-Y)^2\mid X=x]
+=(a-\mu(x))^2+\operatorname{Var}(Y\mid X=x).
+$$
+
+The second term does not depend on $a$, so the minimizer is
+
+$$
+f^*(x)=\mathbb E[Y\mid X=x].
+$$
+
+::: {.theory-box}
+**Bayes regression rule.** Under squared-error loss, the optimal population predictor is
+
+$$
+f^*(x)=\mathbb E[Y\mid X=x].
+$$
+
+The conditional variance $\operatorname{Var}(Y\mid X=x)$ is irreducible noise: no predictor using only $X=x$ can remove it.
+:::
+
+### Classification under zero-one loss
+
+Assume $Y\in\{1,\ldots,K\}$ and use zero-one loss
+
+$$
+L(a,Y)=\mathbf 1\{a\ne Y\}.
+$$
+
+For a fixed $x$, the conditional risk of predicting class $a$ is
+
+$$
+\mathbb E[\mathbf 1\{a\ne Y\}\mid X=x]
+=1-P(Y=a\mid X=x).
+$$
+
+This is minimized by maximizing the posterior class probability. Hence the Bayes classifier is
+
+$$
+f^*(x)=\arg\max_{k\in\{1,\ldots,K\}} P(Y=k\mid X=x).
+$$
+
+The corresponding minimum classification error is
+
+$$
+R^*=\mathbb E\left[1-\max_k P(Y=k\mid X)\right].
+$$
+
+This quantity is called the **Bayes error rate**.
+
+## 1.5 Regression and classification as one decision problem
+
+Both regression and classification can be written as statistical decision problems. We observe $X=x$, choose an action $a$, and pay loss $L(a,Y)$. The best action is
+
+$$
+a^*(x)\in \arg\min_{a\in \mathcal A}\mathbb E[L(a,Y)\mid X=x].
+$$
+
+Different losses produce different optimal actions:
+
+| Task | Loss | Bayes action |
+|---|---|---|
+| Regression | $(a-Y)^2$ | $\mathbb E[Y\mid X=x]$ |
+| Regression | $|a-Y|$ | conditional median of $Y\mid X=x$ |
+| Classification | $\mathbf 1\{a\ne Y\}$ | $\arg\max_k P(Y=k\mid X=x)$ |
+| Probabilistic classification | $-\log q_Y$ | $q_k=P(Y=k\mid X=x)$ |
+
+This decision-theoretic view becomes essential in later chapters on Bayesian decision theory, model selection, causal inference, and AI evaluation.
+
+## 1.6 Parametric, semiparametric, and nonparametric learning
+
+A **parametric** model assumes that the predictor is determined by a finite-dimensional parameter vector:
+
+$$
+\mathcal F_\Theta=\{f_\theta:\theta\in\Theta\subseteq\mathbb R^p\}.
+$$
+
+Examples include linear regression, logistic regression, Gaussian discriminant analysis, and finite mixture models with a fixed number of components.
+
+A **nonparametric** model does not mean “no parameters.” It means the effective number of parameters can grow with the data size or is infinite-dimensional. Examples include nearest-neighbor methods, kernel smoothing, splines with flexible knots, Gaussian processes, and many RKHS methods.
+
+A **semiparametric** model has both finite-dimensional and infinite-dimensional parts. Generalized additive models are a typical example:
+
+$$
+g(\mathbb E[Y\mid X])
+=\beta_0+f_1(X_1)+\cdots+f_d(X_d),
+$$
+
+where the intercept is finite-dimensional but the component functions $f_j$ may be nonparametric smooth functions.
+
+::: {.callout-tip}
+A useful rule of thumb:
+
+- parametric models are often easier to interpret and estimate with small data;
+- nonparametric models can fit more complex structure but need stronger regularization or more data;
+- semiparametric models try to balance interpretability and flexibility.
+:::
+
+## 1.7 Inductive bias and model assumptions
+
+Learning from finite data is impossible without assumptions. An **inductive bias** is the set of preferences or restrictions that make learning possible. Examples include:
+
+- linear regression prefers linear conditional means;
+- ridge regression prefers small coefficient norm;
+- lasso prefers sparse coefficients;
+- splines prefer smooth functions;
+- kernel methods prefer functions with small RKHS norm;
+- Bayesian methods encode assumptions through priors;
+- convolutional neural networks encode local spatial structure and translation equivariance;
+- topological data analysis assumes that shape features of data can be informative.
+
+Inductive bias is not a defect. It is the source of generalization. The question is whether the bias is appropriate for the scientific or predictive task.
+
+## 1.8 Approximation, estimation, and optimization error
+
+Let $f^*$ be the Bayes predictor and let $\mathcal F$ be the model class used by the learner. A useful conceptual decomposition is:
+
+$$
+R(\hat f)-R(f^*)
+=
+\underbrace{R(f_{\mathcal F}^*)-R(f^*)}_{\text{approximation error}}
++
+\underbrace{R(\hat f)-R(f_{\mathcal F}^*)}_{\text{estimation and optimization error}},
+$$
+
+where
+
+$$
+f_{\mathcal F}^*\in \arg\min_{f\in\mathcal F}R(f).
+$$
+
+More explicitly, in computational learning we often separate the second term into estimation and optimization components:
+
+$$
+R(\hat f)-R(f^*)
+\approx
+\text{approximation error}
++\text{estimation error}
++\text{optimization error}.
+$$
+
+A richer model class usually decreases approximation error but increases estimation difficulty. A simpler class usually increases bias but reduces variance. This tension is one of the organizing themes of the course.
+
+## 1.9 The advanced ML II viewpoint
+
+In this book, we will repeatedly return to six questions.
+
+### Question 1. What is the statistical target?
+
+Are we estimating $\mathbb E[Y\mid X=x]$, $P(Y=k\mid X=x)$, a density $p(x)$, a latent representation $z$, a causal effect, a posterior distribution, or a topological summary?
+
+### Question 2. What is the model class?
+
+Is the model linear, additive, smooth, sparse, kernel-based, probabilistic, latent-variable, graph-structured, or topological?
+
+### Question 3. What loss or likelihood is being optimized?
+
+Squared loss, logistic loss, negative log-likelihood, margin loss, variational objective, posterior density, and topological summaries all imply different mathematical behavior.
+
+### Question 4. What controls complexity?
+
+Complexity may be controlled by dimension, degrees of freedom, VC dimension, regularization, smoothness penalties, priors, kernel hyperparameters, latent dimension, early stopping, or architecture.
+
+### Question 5. How is uncertainty represented?
+
+Uncertainty may be ignored, estimated by resampling, represented by Bayesian posterior distributions, described by confidence intervals, or encoded in predictive distributions.
+
+### Question 6. How does computation change the answer?
+
+The fitted model depends on algorithms: numerical optimization, matrix factorizations, sampling methods, approximation schemes, and implementation choices.
+
+## 1.10 Interactive module: learning a function from data
+
+The interactive example below simulates data from
+
+$$
+Y=\sin(2\pi X)+0.7X+\varepsilon,
+$$
+
+then fits polynomial models of different degrees. Move the slider to see how model complexity changes the fitted curve and the training/test error.
+
+::: {.interactive-card}
+<div style="display:grid; gap:0.75rem; max-width:900px;">
+  <label for="ch01-degree"><strong>Polynomial degree:</strong> <span id="ch01-degree-value">3</span></label>
+  <input id="ch01-degree" type="range" min="0" max="14" value="3" step="1" style="width:100%;">
+  <div id="ch01-poly-demo" style="width:100%; min-height:480px;"></div>
+  <div id="ch01-poly-summary" style="font-size:0.95rem;"></div>
+</div>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh01PolynomialDemo({
+    plotId: "ch01-poly-demo",
+    sliderId: "ch01-degree",
+    valueId: "ch01-degree-value",
+    summaryId: "ch01-poly-summary"
+  });
+});
+</script>
+:::
+
+## 1.11 Interactive module: model families in ML II
+
+This course compares models by what they assume, what they estimate, and how they compute. The following compact map is a study guide for the whole book.
+
+::: {.interactive-card}
+<div id="ch01-model-map" style="width:100%; min-height:460px;"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh01ModelMap("ch01-model-map");
+});
+</script>
+:::
+
+## 1.12 Python example: simulate train and test error
+
+The following Python code mirrors the first interactive module. It creates a synthetic regression problem and compares polynomial models of increasing degree.
+
+```{python}
+#| label: ch01-python-setup
+#| echo: true
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.metrics import mean_squared_error
+
+rng = np.random.default_rng(7339)
+
+def f_star(x):
+    return np.sin(2 * np.pi * x) + 0.7 * x
+
+n_train = 45
+n_test = 400
+sigma = 0.22
+
+X_train = rng.uniform(0, 1, size=(n_train, 1))
+y_train = f_star(X_train[:, 0]) + rng.normal(0, sigma, size=n_train)
+
+X_test = rng.uniform(0, 1, size=(n_test, 1))
+y_test = f_star(X_test[:, 0]) + rng.normal(0, sigma, size=n_test)
+
+degrees = range(0, 15)
+rows = []
+
+for degree in degrees:
+    model = make_pipeline(PolynomialFeatures(degree=degree, include_bias=True), LinearRegression())
+    model.fit(X_train, y_train)
+    train_mse = mean_squared_error(y_train, model.predict(X_train))
+    test_mse = mean_squared_error(y_test, model.predict(X_test))
+    rows.append({"degree": degree, "train_mse": train_mse, "test_mse": test_mse})
+
+errors = pd.DataFrame(rows)
+errors
+```
+
+```{python}
+#| label: fig-ch01-train-test-error
+#| fig-cap: "Training error typically decreases with model complexity, but test error may increase when the model overfits."
+#| echo: true
+fig, ax = plt.subplots(figsize=(7, 4.2))
+ax.plot(errors["degree"], errors["train_mse"], marker="o", label="training MSE")
+ax.plot(errors["degree"], errors["test_mse"], marker="o", label="test MSE")
+ax.set_xlabel("polynomial degree")
+ax.set_ylabel("mean squared error")
+ax.set_title("Training error vs test error")
+ax.legend()
+plt.show()
+```
+
+A typical pattern is:
+
+- training error decreases as the model class becomes richer;
+- test error first decreases, then may increase;
+- the best predictive model is usually not the model with the smallest training error.
+
+This is the first version of the bias-variance and model-complexity story that will be developed rigorously in Chapters 2 and 3.
+
+## 1.13 Python example: empirical risk minimization
+
+For squared-error regression with a linear model
+
+$$
+f_\theta(x)=\theta_0+\theta_1x_1+\cdots+\theta_dx_d,
+$$
+
+the empirical risk is
+
+$$
+\hat R_n(\theta)=\frac{1}{n}\sum_{i=1}^n (y_i-x_i^T\theta)^2.
+$$
+
+In matrix notation, with design matrix $X\in\mathbb R^{n\times p}$ and response vector $y\in\mathbb R^n$,
+
+$$
+\hat R_n(\theta)=\frac{1}{n}\|y-X\theta\|_2^2.
+$$
+
+The ordinary least-squares solution satisfies the normal equations
+
+$$
+X^T X\hat\theta=X^T y.
+$$
+
+When $X^T X$ is invertible,
+
+$$
+\hat\theta=(X^TX)^{-1}X^Ty.
+$$
+
+The next code cell computes the solution directly and compares it with scikit-learn.
+
+```{python}
+#| label: ch01-normal-equations
+#| echo: true
+# Build a simple design matrix with intercept and x.
+X_design = np.column_stack([np.ones(n_train), X_train[:, 0]])
+
+# Normal-equation solution.
+theta_hat = np.linalg.solve(X_design.T @ X_design, X_design.T @ y_train)
+theta_hat
+```
+
+```{python}
+#| label: fig-ch01-ols-fit
+#| fig-cap: "A linear model is easy to estimate and interpret, but it may have large approximation error for nonlinear data."
+#| echo: true
+grid = np.linspace(0, 1, 300)
+y_linear = theta_hat[0] + theta_hat[1] * grid
+
+fig, ax = plt.subplots(figsize=(7, 4.2))
+ax.scatter(X_train[:, 0], y_train, s=28, alpha=0.75, label="training data")
+ax.plot(grid, f_star(grid), linewidth=2.5, label="true regression function")
+ax.plot(grid, y_linear, linewidth=2.5, linestyle="--", label="linear ERM fit")
+ax.set_xlabel("x")
+ax.set_ylabel("y")
+ax.set_title("Empirical risk minimization with a linear model")
+ax.legend()
+plt.show()
+```
+
+## 1.14 Python example: classification and the Bayes classifier
+
+Now consider a two-class classification problem. Suppose
+
+$$
+P(Y=1\mid X=x)=\frac{1}{1+e^{-\eta(x)}},
+$$
+
+where
+
+$$
+\eta(x)=2.5x_1-2x_2.
+$$
+
+The Bayes classifier predicts class 1 when
+
+$$
+P(Y=1\mid X=x)>\frac{1}{2},
+$$
+
+which is equivalent to
+
+$$
+\eta(x)>0.
+$$
+
+```{python}
+#| label: fig-ch01-bayes-classifier
+#| fig-cap: "A classification problem generated from a known conditional probability. The dashed line is the Bayes decision boundary."
+#| echo: true
+rng = np.random.default_rng(2026)
+n = 500
+X = rng.normal(size=(n, 2))
+eta = 2.5 * X[:, 0] - 2.0 * X[:, 1]
+p = 1 / (1 + np.exp(-eta))
+y = rng.binomial(1, p)
+
+xx = np.linspace(X[:, 0].min() - 0.4, X[:, 0].max() + 0.4, 200)
+# Boundary: 2.5 x1 - 2 x2 = 0, so x2 = 1.25 x1.
+boundary = 1.25 * xx
+
+fig, ax = plt.subplots(figsize=(6.2, 5.2))
+ax.scatter(X[y == 0, 0], X[y == 0, 1], s=22, alpha=0.7, label="class 0")
+ax.scatter(X[y == 1, 0], X[y == 1, 1], s=22, alpha=0.7, label="class 1")
+ax.plot(xx, boundary, linestyle="--", linewidth=2.5, label="Bayes boundary")
+ax.set_xlabel("x1")
+ax.set_ylabel("x2")
+ax.set_title("Bayes classifier for a simulated logistic model")
+ax.legend()
+plt.show()
+```
+
+The Bayes boundary is known here because we created the data-generating distribution. In real applications, the distribution is unknown, so algorithms attempt to learn a good approximation from data.
+
+## 1.15 AI-assisted learning component
+
+Large language models can be helpful in this course, but only if used with mathematical discipline. The goal is not to replace derivation or computation. The goal is to create a feedback loop between intuition, formulas, code, and verification.
+
+::: {.ai-box}
+**Prompt 1: explain the three levels.**
+
+> In advanced statistical learning, explain the difference between a probability model, a function class, and a learning algorithm. Use linear regression, logistic regression, kNN, and Gaussian processes as examples. Then give one example where confusing these levels leads to a wrong conclusion.
+:::
+
+::: {.ai-box}
+**Prompt 2: derive the Bayes predictor.**
+
+> Derive the Bayes predictor under squared-error loss. Show why the conditional expectation $E[Y\mid X=x]$ is optimal. Then derive the Bayes classifier under zero-one loss. Use complete mathematical steps.
+:::
+
+::: {.ai-box}
+**Prompt 3: code review.**
+
+> Review my Python code for a polynomial regression simulation. Check whether I have accidentally evaluated test error on the training data, leaked test labels, or compared models unfairly. Suggest a corrected version if needed.
+:::
+
+::: {.ai-box}
+**Prompt 4: assumption audit.**
+
+> I am using a supervised learning model on a dataset. Ask me the minimum set of questions needed to check whether iid sampling, train/test separation, loss choice, and model assumptions are reasonable.
+:::
+
+### How to verify AI output
+
+When an AI assistant gives an answer, check four things:
+
+1. **Formula check:** Are all variables defined? Are dimensions compatible?
+2. **Assumption check:** Does the answer state the assumptions under which the formula is true?
+3. **Counterexample check:** Can you find a case where the claim fails?
+4. **Code check:** Does the code reproduce a simple known example?
+
+## 1.16 Common mistakes
+
+### Mistake 1: Treating training error as future error
+
+Training error is computed on the same data used to fit the model. It is usually optimistically biased as an estimate of future error.
+
+### Mistake 2: Calling a method nonparametric because it has no explicit formula
+
+Some methods have many hidden parameters. Nonparametric means that the effective complexity is not fixed in advance as a finite-dimensional parameter vector.
+
+### Mistake 3: Confusing the true function with the fitted function
+
+The true regression function
+
+$$
+f^*(x)=\mathbb E[Y\mid X=x]
+$$
+
+is a property of the data-generating distribution. The fitted function $\hat f$ is a random object because it depends on the random training sample.
+
+### Mistake 4: Ignoring the loss function
+
+Different losses produce different optimal predictions. The conditional mean is optimal for squared loss, not for every loss.
+
+### Mistake 5: Forgetting computation
+
+An objective function does not fit itself. Algorithms matter, especially in high dimensions, nonconvex optimization, sampling, and large-scale data settings.
+
+## 1.17 Exercises
+
+### Conceptual exercises
+
+1. Give one example of a probability model and one example of a function model for the same supervised learning problem.
+2. Explain why the Bayes predictor cannot usually be computed exactly from real data.
+3. Give an example where a low-training-error model is scientifically misleading.
+4. Compare the inductive biases of linear regression, kNN, splines, and Gaussian processes.
+5. Explain why the same dataset can support multiple valid learning goals depending on the loss function.
+
+### Mathematical exercises
+
+1. Prove that the conditional median minimizes $\mathbb E[|a-Y|\mid X=x]$.
+2. Derive the Bayes classifier for a three-class problem under zero-one loss.
+3. Suppose $Y=f^*(X)+\varepsilon$, where $\mathbb E[\varepsilon\mid X]=0$. Show that $f^*(x)=\mathbb E[Y\mid X=x]$.
+4. Let $\mathcal F_1\subseteq \mathcal F_2$. Show that the minimum empirical risk over $\mathcal F_2$ is no larger than the minimum empirical risk over $\mathcal F_1$.
+5. Explain why the previous exercise does not imply that $\mathcal F_2$ has smaller test error.
+
+### Python exercises
+
+1. Repeat the polynomial-regression simulation with $n=20$, $n=100$, and $n=1000$. What happens to the best degree?
+2. Replace squared error with absolute error and compare fitted models.
+3. Simulate a classification problem where the Bayes boundary is nonlinear. Compare logistic regression and a kernel method.
+4. Add label noise to the classification example. How does it change the Bayes error rate?
+5. Create a train/validation/test split and use the validation set to select polynomial degree.
+
+## 1.18 Mini-project: model class comparison
+
+Choose a small regression or classification dataset. Your report should include:
+
+1. the prediction goal and loss function;
+2. a baseline model;
+3. at least two richer model classes;
+4. train/validation/test evaluation;
+5. a discussion of approximation error, estimation error, and interpretability;
+6. one AI-generated explanation that you audit and correct.
+
+Suggested datasets:
+
+- a synthetic nonlinear regression problem;
+- a medical binary-classification dataset;
+- a text-free tabular classification dataset;
+- a high-dimensional dataset where dimension reduction is helpful.
+
+## 1.19 Chapter summary
+
+The main objects of supervised learning are data $\mathcal D_n$, an unknown distribution $P$, a model class $\mathcal F$, a learning algorithm $\mathcal A_n$, a loss function $L$, and a fitted predictor $\hat f$. The population target is risk
+
+$$
+R(f)=\mathbb E[L(f(X),Y)],
+$$
+
+but we usually optimize empirical risk
+
+$$
+\hat R_n(f)=\frac{1}{n}\sum_{i=1}^n L(f(x_i),y_i).
+$$
+
+The Bayes predictor is the best possible rule under the chosen loss and distribution. For squared-error regression,
+
+$$
+f^*(x)=\mathbb E[Y\mid X=x],
+$$
+
+and for zero-one classification,
+
+$$
+f^*(x)=\arg\max_k P(Y=k\mid X=x).
+$$
+
+The rest of the book asks how different advanced methods approximate these ideal targets, control complexity, represent uncertainty, exploit structure, and compute solutions.
+
+## 1.20 Further reading
+
+- @hastie2009elements, Chapters 2 and 7, for statistical learning, loss, bias-variance, and model assessment.
+- @bishop2006pattern, Chapters 1 and 3, for probabilistic modeling and regression.
+- @murphy2012probabilistic, Chapters 1 and 2, for the probabilistic ML viewpoint.
+- @murphy2022probabilistic, Chapters 1--4, for a modern introduction to supervised learning, probabilistic modeling, and decision theory.

@@ -1,0 +1,835 @@
+---
+title: "Chapter 15. Kernel Methods for Regression and Classification"
+---
+
+::: {.hero-box}
+**Part:** Kernel Methods and Gaussian Processes  
+**Chapter goal:** Kernel methods turn linear algorithms into nonlinear algorithms by replacing inner products with kernel evaluations. This chapter develops feature maps, the kernel trick, dual ridge regression, kernel ridge regression, kernel logistic regression, radial basis function models, and practical model selection for kernel learning.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain how a feature map
+   $$
+   \phi:\mathcal X\to\mathcal F
+   $$
+   transforms a linear method into a nonlinear method in the original input space.
+2. Define a kernel function
+   $$
+   K(x,z)=\langle \phi(x),\phi(z)\rangle_{\mathcal F}
+   $$
+   and explain why direct feature construction is often unnecessary.
+3. Recognize valid positive semidefinite kernels through Gram matrices.
+4. Derive the dual form of ridge regression.
+5. Fit kernel ridge regression and interpret the solution
+   $$
+   \hat f(x)=\sum_{i=1}^n \alpha_iK(x_i,x).
+   $$
+6. Explain polynomial, radial basis function, Laplace, sigmoid, and custom kernels.
+7. Understand how kernel bandwidth, polynomial degree, and regularization control model complexity.
+8. Derive the finite-dimensional objective for kernel logistic regression.
+9. Compare kernel ridge regression, kernel logistic regression, SVM-style margin methods, and random feature approximations.
+10. Use AI tools responsibly to check kernel algebra, find computational bugs, and design diagnostic experiments.
+
+::: {.note}
+Your kernel-method notes begin with the feature-map idea: any linear method can become nonlinear by introducing transformed variables such as polynomial features. They then motivate the kernel trick by observing that the transformed dimension may be extremely large or infinite, so the algorithm should depend only on inner products in feature space. This chapter turns that idea into a full regression and classification toolkit.
+:::
+
+## 15.1 From linear models to nonlinear features
+
+In a linear model, prediction has the form
+$$
+f(x)=\theta^Tx.
+$$
+This is geometrically simple and computationally attractive, but it may be too restrictive. A common remedy is to replace the raw input $x$ by a feature vector
+$$
+\phi(x)=
+\begin{bmatrix}
+\phi_1(x)\\
+\phi_2(x)\\
+\vdots
+\end{bmatrix},
+$$
+and fit a linear model in the feature space:
+$$
+f(x)=w^T\phi(x).
+$$
+The model is linear in $w$, but it can be nonlinear as a function of $x$.
+
+For example, if $x=(x_1,x_2)$, a polynomial feature map may include
+$$
+1,
+\qquad x_1,
+\qquad x_2,
+\qquad x_1^2,
+\qquad x_1x_2,
+\qquad x_2^2,
+\qquad x_1^3,
+\ldots
+$$
+A linear classifier in this expanded feature space may correspond to a curved decision boundary in the original $(x_1,x_2)$-plane.
+
+::: {.theory-box}
+**Linear after transformation.** Kernel methods keep the optimization structure of linear methods but apply that structure to transformed features. The transformation may be explicit, as in polynomial regression, or implicit, as in kernel learning.
+:::
+
+The difficulty is dimensional growth. The number of monomials of total degree at most $m$ in $d$ variables is
+$$
+\binom{d+m}{m}.
+$$
+For large $d$ and moderate $m$, this can be huge. Worse, some useful feature maps are infinite-dimensional.
+
+Kernel methods avoid explicit construction of $\phi(x)$ when the algorithm only needs inner products
+$$
+\langle \phi(x_i),\phi(x_j)\rangle.
+$$
+Instead of constructing $\phi(x)$, we compute
+$$
+K(x_i,x_j)=\langle \phi(x_i),\phi(x_j)\rangle.
+$$
+
+## 15.2 The kernel trick
+
+A **kernel** is a symmetric function
+$$
+K:\mathcal X\times\mathcal X\to\mathbb R
+$$
+that behaves like an inner product after a feature transformation. Formally, $K$ is a positive semidefinite kernel if, for every finite set $x_1,\ldots,x_n\in\mathcal X$, the Gram matrix
+$$
+K_{ij}=K(x_i,x_j)
+$$
+is positive semidefinite:
+$$
+c^TKc\ge 0
+\qquad \text{for every }c\in\mathbb R^n.
+$$
+
+If $K$ is positive semidefinite, then there exists a Hilbert feature space $\mathcal F$ and a feature map $\phi$ such that
+$$
+K(x,z)=\langle \phi(x),\phi(z)\rangle_{\mathcal F}.
+$$
+This is the computational side of the RKHS theory from Chapter 14.
+
+::: {.theory-box}
+**Kernel trick.** If a learning algorithm can be written using only inner products between examples, then replacing
+$$
+x_i^Tx_j
+$$
+by
+$$
+K(x_i,x_j)
+$$
+turns the linear algorithm into a nonlinear kernel algorithm.
+:::
+
+The kernel trick is not a single algorithm. It is a design principle. It applies to many linear algorithms once they are expressed in dual or inner-product form.
+
+## 15.3 Common kernels
+
+### Linear kernel
+
+The linear kernel is
+$$
+K(x,z)=x^Tz.
+$$
+It corresponds to the identity feature map $\phi(x)=x$.
+
+### Polynomial kernel
+
+The polynomial kernel is
+$$
+K(x,z)=(c+x^Tz)^m,
+$$
+where $m$ is the degree and $c\ge 0$ is an offset. It corresponds to a feature map containing polynomial interactions up to degree $m$.
+
+For example, in one dimension,
+$$
+K(x,z)=(1+xz)^2=1+2xz+x^2z^2.
+$$
+This equals an inner product using the feature map
+$$
+\phi(x)=
+\begin{bmatrix}
+1\\
+\sqrt 2x\\
+x^2
+\end{bmatrix}.
+$$
+
+### Gaussian radial basis function kernel
+
+The Gaussian RBF kernel is
+$$
+K(x,z)=\exp\left(-\frac{\|x-z\|^2}{2\ell^2}\right).
+$$
+Equivalently, many software packages write
+$$
+K(x,z)=\exp(-\gamma\|x-z\|^2),
+\qquad
+\gamma=\frac{1}{2\ell^2}.
+$$
+The length scale $\ell$ controls locality. Small $\ell$ means each training point influences only a small neighborhood. Large $\ell$ gives smoother, more global functions.
+
+### Laplace kernel
+
+The Laplace kernel is
+$$
+K(x,z)=\exp\left(-\frac{\|x-z\|}{\ell}\right).
+$$
+It is similar to the RBF kernel but often produces less smooth functions.
+
+### Sigmoid kernel
+
+A sigmoid-type kernel has the form
+$$
+K(x,z)=\tanh(a x^Tz+b).
+$$
+Unlike the RBF and polynomial kernels, this is not positive semidefinite for all choices of $a$ and $b$. When using custom kernels, one must check validity carefully.
+
+::: {.warning}
+Not every similarity function is a valid kernel. Symmetry is not enough. The finite Gram matrix must be positive semidefinite for every finite sample.
+:::
+
+## 15.4 Interactive module: kernel shape and locality
+
+The next module shows how different kernels define similarity to a reference point. For RBF-type kernels, the length scale determines how quickly similarity decays with distance.
+
+::: {.interactive-card}
+### Interactive 15.1: Kernel section $K(x_0,x)$
+
+<label for="ch15-kernel-section-type">Kernel:</label>
+<select id="ch15-kernel-section-type">
+  <option value="rbf">Gaussian RBF</option>
+  <option value="laplace">Laplace</option>
+  <option value="poly">Polynomial</option>
+</select>
+
+<label for="ch15-kernel-section-param">Length scale / degree parameter:</label>
+<input id="ch15-kernel-section-param" type="range" min="0.4" max="3.0" step="0.1" value="1.0">
+<span id="ch15-kernel-section-param-value">1.0</span>
+
+<div id="ch15-kernel-section-plot" class="plotly-demo"></div>
+<p id="ch15-kernel-section-summary" class="caption"></p>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh15KernelSection({
+    plotId: "ch15-kernel-section-plot",
+    kernelId: "ch15-kernel-section-type",
+    paramId: "ch15-kernel-section-param",
+    paramValueId: "ch15-kernel-section-param-value",
+    summaryId: "ch15-kernel-section-summary"
+  });
+});
+</script>
+:::
+
+## 15.5 Dual representation of ridge regression
+
+Consider ridge regression with data matrix $X\in\mathbb R^{n\times d}$ and response vector $y\in\mathbb R^n$:
+$$
+\hat\theta
+=
+\arg\min_{\theta\in\mathbb R^d}
+\|X\theta-y\|_2^2+\lambda\|\theta\|_2^2.
+$$
+The primal solution is
+$$
+\hat\theta=(X^TX+\lambda I_d)^{-1}X^Ty.
+$$
+This expression involves a $d\times d$ matrix.
+
+The key observation is that the solution lies in the span of the training vectors:
+$$
+\hat\theta=X^T\alpha
+$$
+for some $\alpha\in\mathbb R^n$.
+Substituting into the prediction rule gives
+$$
+\hat f(x)=x^T\hat\theta=x^TX^T\alpha.
+$$
+If $x_i$ is the $i$th training example, then
+$$
+x^TX^T\alpha
+=
+\sum_{i=1}^n\alpha_i x^Tx_i.
+$$
+Thus the predictor can be written only in terms of inner products with training points:
+$$
+\hat f(x)=\sum_{i=1}^n\alpha_i\langle x_i,x\rangle.
+$$
+
+To solve for $\alpha$, define the Gram matrix
+$$
+G=XX^T,
+\qquad
+G_{ij}=x_i^Tx_j.
+$$
+Then
+$$
+\hat\alpha=(G+\lambda I_n)^{-1}y.
+$$
+This is the dual form of ridge regression.
+
+::: {.theory-box}
+**Dual ridge regression.** The primal solution uses
+$$
+(X^TX+\lambda I_d)^{-1},
+$$
+while the dual solution uses
+$$
+(XX^T+\lambda I_n)^{-1}.
+$$
+The dual form depends only on pairwise inner products between training examples.
+:::
+
+## 15.6 Kernel ridge regression
+
+Kernel ridge regression replaces the linear Gram matrix $G=XX^T$ with a kernel Gram matrix
+$$
+K_{ij}=K(x_i,x_j).
+$$
+The coefficient vector is
+$$
+\hat\alpha=(K+\lambda I_n)^{-1}y.
+$$
+For a new point $x$, define
+$$
+k(x)=
+\begin{bmatrix}
+K(x_1,x)\\
+\vdots\\
+K(x_n,x)
+\end{bmatrix}.
+$$
+The prediction is
+$$
+\hat f(x)=k(x)^T\hat\alpha
+=
+\sum_{i=1}^n\hat\alpha_iK(x_i,x).
+$$
+
+Kernel ridge regression can also be derived as the RKHS optimization problem
+$$
+\hat f
+=
+\arg\min_{f\in\mathcal H}
+\sum_{i=1}^n(y_i-f(x_i))^2+
+\lambda\|f\|_{\mathcal H}^2.
+$$
+The representer theorem implies
+$$
+\hat f(x)=\sum_{i=1}^n\alpha_iK(x_i,x),
+$$
+which reduces the infinite-dimensional optimization over $f$ to an $n$-dimensional optimization over $\alpha$.
+
+### Effective degrees of freedom
+
+Kernel ridge regression is a linear smoother in $y$:
+$$
+\hat y=K(K+\lambda I)^{-1}y.
+$$
+The smoother matrix is
+$$
+S_\lambda=K(K+\lambda I)^{-1}.
+$$
+The effective degrees of freedom are
+$$
+\operatorname{df}(\lambda)=\operatorname{tr}(S_\lambda).
+$$
+If $K=U\operatorname{diag}(\mu_1,\ldots,\mu_n)U^T$, then
+$$
+\operatorname{df}(\lambda)
+=
+\sum_{j=1}^n\frac{\mu_j}{\mu_j+\lambda}.
+$$
+This is the exact analogue of ridge degrees of freedom from Chapter 3, but with eigenvalues of the kernel Gram matrix instead of singular values of $X$.
+
+## 15.7 Interactive module: kernel ridge regression
+
+::: {.interactive-card}
+### Interactive 15.2: RBF kernel ridge regression
+
+<label for="ch15-krr-loglambda">log10 regularization $\log_{10}\lambda$:</label>
+<input id="ch15-krr-loglambda" type="range" min="-4" max="1" step="0.1" value="-1.5">
+<span id="ch15-krr-loglambda-value">-1.5</span>
+
+<label for="ch15-krr-ell">RBF length scale $\ell$:</label>
+<input id="ch15-krr-ell" type="range" min="0.15" max="2.5" step="0.05" value="0.7">
+<span id="ch15-krr-ell-value">0.7</span>
+
+<div id="ch15-krr-plot" class="plotly-demo"></div>
+<p id="ch15-krr-summary" class="caption"></p>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh15KRR({
+    plotId: "ch15-krr-plot",
+    lambdaId: "ch15-krr-loglambda",
+    lambdaValueId: "ch15-krr-loglambda-value",
+    ellId: "ch15-krr-ell",
+    ellValueId: "ch15-krr-ell-value",
+    summaryId: "ch15-krr-summary"
+  });
+});
+</script>
+:::
+
+## 15.8 Kernel classification by squared loss
+
+For binary labels $y_i\in\{-1,1\}$, a simple kernel classifier can be obtained by fitting kernel ridge regression to the labels and predicting
+$$
+\hat y(x)=\operatorname{sign}(\hat f(x)).
+$$
+Although squared loss is not the canonical classification loss, it gives an intuitive entry point and often works surprisingly well.
+
+The decision boundary is the level set
+$$
+\hat f(x)=0.
+$$
+For an RBF kernel, this boundary can be highly nonlinear.
+
+::: {.warning}
+Kernel ridge classification should not be confused with kernel logistic regression or support vector machines. The loss function matters. Squared loss, logistic loss, and hinge loss produce different probability interpretations and robustness properties.
+:::
+
+## 15.9 Interactive module: nonlinear decision boundaries
+
+::: {.interactive-card}
+### Interactive 15.3: Kernel classifier decision boundary
+
+<label for="ch15-boundary-loglambda">log10 regularization $\log_{10}\lambda$:</label>
+<input id="ch15-boundary-loglambda" type="range" min="-4" max="1" step="0.2" value="-1.5">
+<span id="ch15-boundary-loglambda-value">-1.5</span>
+
+<label for="ch15-boundary-ell">RBF length scale $\ell$:</label>
+<input id="ch15-boundary-ell" type="range" min="0.2" max="2.0" step="0.05" value="0.65">
+<span id="ch15-boundary-ell-value">0.65</span>
+
+<div id="ch15-boundary-plot" class="plotly-demo"></div>
+<p id="ch15-boundary-summary" class="caption"></p>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh15Boundary({
+    plotId: "ch15-boundary-plot",
+    lambdaId: "ch15-boundary-loglambda",
+    lambdaValueId: "ch15-boundary-loglambda-value",
+    ellId: "ch15-boundary-ell",
+    ellValueId: "ch15-boundary-ell-value",
+    summaryId: "ch15-boundary-summary"
+  });
+});
+</script>
+:::
+
+## 15.10 Kernel logistic regression
+
+Kernel logistic regression uses logistic loss instead of squared loss. For labels $y_i\in\{0,1\}$, define
+$$
+f_i=f(x_i).
+$$
+The negative log-likelihood is
+$$
+\ell(f)=\sum_{i=1}^n\left[\log(1+e^{f_i})-y_if_i\right].
+$$
+In an RKHS, the regularized objective is
+$$
+\min_{f\in\mathcal H}
+\sum_{i=1}^n\left[\log(1+e^{f(x_i)})-y_if(x_i)\right]
++\frac{\lambda}{2}\|f\|_{\mathcal H}^2.
+$$
+By the representer theorem,
+$$
+f(x)=\sum_{j=1}^n\alpha_jK(x_j,x).
+$$
+Let $K$ be the Gram matrix and let
+$$
+f=K\alpha.
+$$
+Then the finite-dimensional objective is
+$$
+J(\alpha)=
+\sum_{i=1}^n\left[\log(1+e^{(K\alpha)_i})-y_i(K\alpha)_i\right]
++
+\frac{\lambda}{2}\alpha^TK\alpha.
+$$
+Define
+$$
+p_i=\sigma(f_i)=\frac{1}{1+e^{-f_i}}.
+$$
+The gradient is
+$$
+\nabla_\alpha J
+=
+K(p-y)+\lambda K\alpha.
+$$
+The Hessian is
+$$
+\nabla_\alpha^2J
+=
+KWK+\lambda K,
+$$
+where
+$$
+W=\operatorname{diag}(p_i(1-p_i)).
+$$
+This gives Newton or quasi-Newton algorithms. In practice, direct kernel logistic regression can be expensive for large $n$, so one often uses approximate feature maps and ordinary logistic regression.
+
+::: {.theory-box}
+**Kernel logistic regression.** Squared-loss kernel classification fits labels directly. Kernel logistic regression estimates probabilities:
+$$
+P(Y=1\mid x)=\sigma(f(x)).
+$$
+It is therefore better suited when calibrated probabilities matter.
+:::
+
+## 15.11 Relation to support vector machines
+
+Support vector machines also use kernels, but with a margin-based objective. For labels $y_i\in\{-1,1\}$, the soft-margin kernel SVM solves a problem equivalent to minimizing a regularized hinge loss:
+$$
+\sum_{i=1}^n\max(0,1-y_if(x_i))+
+\lambda\|f\|_{\mathcal H}^2.
+$$
+Again, the representer theorem gives
+$$
+f(x)=\sum_{i=1}^n\alpha_iK(x_i,x).
+$$
+
+The three main kernel classification losses are:
+
+| Method | Loss | Output |
+|---|---|---|
+| Kernel ridge classification | squared loss | score; sign gives class |
+| Kernel logistic regression | logistic loss | probability estimate |
+| Kernel SVM | hinge loss | margin score |
+
+The choice depends on the goal. If probability calibration matters, logistic loss is natural. If margin separation matters, hinge loss is natural. If simple closed-form computation matters, squared loss is attractive.
+
+## 15.12 Kernel hyperparameters and model selection
+
+Kernel methods usually have two types of tuning parameters:
+
+1. **Regularization parameter** $\lambda$ or $C$.
+2. **Kernel parameters**, such as RBF length scale $\ell$, RBF inverse width $\gamma$, or polynomial degree $m$.
+
+These parameters jointly determine model complexity. For RBF kernels:
+
+- Small $\ell$ gives local, flexible functions.
+- Large $\ell$ gives global, smooth functions.
+- Small $\lambda$ allows large coefficients and low training error.
+- Large $\lambda$ shrinks the function and improves stability.
+
+Model selection is usually done by cross-validation:
+$$
+(\hat\lambda,\hat\ell)
+=
+\arg\min_{\lambda,\ell}
+\operatorname{CV}(\lambda,\ell).
+$$
+
+For kernel ridge regression, leave-one-out errors can also be computed efficiently from the smoother matrix. If
+$$
+\hat y=S_\lambda y,
+$$
+then
+$$
+\hat y_i^{(-i)}
+=
+\frac{\hat y_i-S_{ii}y_i}{1-S_{ii}},
+$$
+and the LOOCV error is
+$$
+\operatorname{LOOCV}
+=
+\frac{1}{n}\sum_{i=1}^n
+\left(y_i-\hat y_i^{(-i)}\right)^2.
+$$
+
+## 15.13 Interactive module: kernel Gram matrix and degrees of freedom
+
+::: {.interactive-card}
+### Interactive 15.4: RBF Gram matrix and effective degrees of freedom
+
+<label for="ch15-gram-ell">RBF length scale $\ell$:</label>
+<input id="ch15-gram-ell" type="range" min="0.15" max="3.0" step="0.05" value="0.8">
+<span id="ch15-gram-ell-value">0.8</span>
+
+<label for="ch15-gram-loglambda">log10 regularization $\log_{10}\lambda$:</label>
+<input id="ch15-gram-loglambda" type="range" min="-4" max="1" step="0.1" value="-1.0">
+<span id="ch15-gram-loglambda-value">-1.0</span>
+
+<div id="ch15-gram-plot" class="plotly-demo"></div>
+<p id="ch15-gram-summary" class="caption"></p>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh15GramDF({
+    plotId: "ch15-gram-plot",
+    ellId: "ch15-gram-ell",
+    ellValueId: "ch15-gram-ell-value",
+    lambdaId: "ch15-gram-loglambda",
+    lambdaValueId: "ch15-gram-loglambda-value",
+    summaryId: "ch15-gram-summary"
+  });
+});
+</script>
+:::
+
+## 15.14 Computational complexity
+
+Kernel methods are powerful, but the standard implementation stores the full Gram matrix
+$$
+K\in\mathbb R^{n\times n}.
+$$
+This requires
+$$
+O(n^2)
+$$
+memory. Solving a dense kernel ridge system typically costs
+$$
+O(n^3)
+$$
+time.
+
+Therefore, exact kernel methods are most natural for small to medium data. For large data, one uses approximations.
+
+### Nyström approximation
+
+Choose $m\ll n$ landmark points and approximate
+$$
+K\approx CW^\dagger C^T,
+$$
+where $W$ is the kernel matrix among landmarks and $C$ is the cross-kernel matrix between all data and landmarks.
+
+### Random Fourier features
+
+For shift-invariant kernels such as the RBF kernel, one can approximate
+$$
+K(x,z)\approx \tilde\phi(x)^T\tilde\phi(z)
+$$
+using randomized finite-dimensional features. Then ordinary linear methods can be applied to $\tilde\phi(x)$.
+
+For the RBF kernel, random Fourier features use
+$$
+\tilde\phi(x)=\sqrt{\frac{2}{m}}
+\begin{bmatrix}
+\cos(\omega_1^Tx+b_1)\\
+\vdots\\
+\cos(\omega_m^Tx+b_m)
+\end{bmatrix},
+$$
+where frequencies $\omega_j$ are sampled from a distribution determined by the kernel.
+
+### Sparse and iterative solvers
+
+When exact kernels are needed, one may use conjugate gradient, low-rank preconditioning, inducing points, or block approximations.
+
+## 15.15 Python example: kernel ridge regression from scratch
+
+```{python}
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+
+n = 40
+X = np.linspace(-3, 3, n)[:, None]
+y_true = np.sin(1.5 * X[:, 0]) + 0.25 * X[:, 0]
+y = y_true + rng.normal(0, 0.25, size=n)
+
+def rbf_kernel(A, B, ell=0.7):
+    A2 = np.sum(A**2, axis=1)[:, None]
+    B2 = np.sum(B**2, axis=1)[None, :]
+    sqdist = A2 + B2 - 2 * A @ B.T
+    return np.exp(-sqdist / (2 * ell**2))
+
+ell = 0.7
+lam = 1e-2
+K = rbf_kernel(X, X, ell=ell)
+alpha = np.linalg.solve(K + lam * np.eye(n), y)
+
+X_grid = np.linspace(-3.2, 3.2, 300)[:, None]
+K_grid = rbf_kernel(X_grid, X, ell=ell)
+y_grid = K_grid @ alpha
+
+plt.figure(figsize=(7, 4))
+plt.scatter(X[:, 0], y, label="observed")
+plt.plot(X_grid[:, 0], y_grid, label="kernel ridge")
+plt.plot(X[:, 0], y_true, linestyle="--", label="truth")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.title("Kernel ridge regression from scratch")
+plt.show()
+```
+
+## 15.16 Python example: classification with kernel approximation
+
+For large datasets, approximate kernels can be used with ordinary linear models. Here we approximate an RBF kernel with random Fourier features and then fit logistic regression.
+
+```{python}
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_moons
+from sklearn.kernel_approximation import RBFSampler
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import accuracy_score
+from sklearn.model_selection import train_test_split
+
+X, y = make_moons(n_samples=500, noise=0.22, random_state=7)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=7, stratify=y
+)
+
+model = make_pipeline(
+    StandardScaler(),
+    RBFSampler(gamma=2.0, n_components=400, random_state=7),
+    LogisticRegression(max_iter=2000)
+)
+model.fit(X_train, y_train)
+
+pred = model.predict(X_test)
+print("test accuracy:", accuracy_score(y_test, pred))
+
+xx, yy = np.meshgrid(
+    np.linspace(X[:, 0].min() - 0.5, X[:, 0].max() + 0.5, 200),
+    np.linspace(X[:, 1].min() - 0.5, X[:, 1].max() + 0.5, 200)
+)
+grid = np.c_[xx.ravel(), yy.ravel()]
+prob = model.predict_proba(grid)[:, 1].reshape(xx.shape)
+
+plt.figure(figsize=(6, 5))
+plt.contourf(xx, yy, prob, levels=20, alpha=0.5)
+plt.contour(xx, yy, prob, levels=[0.5], linewidths=2)
+plt.scatter(X[:, 0], X[:, 1], c=y, s=20)
+plt.title("Approximate RBF kernel logistic regression")
+plt.xlabel("x1")
+plt.ylabel("x2")
+plt.show()
+```
+
+## 15.17 Python example: grid search over kernel hyperparameters
+
+```{python}
+from sklearn.svm import SVC
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+pipe = Pipeline([
+    ("scale", StandardScaler()),
+    ("svc", SVC(kernel="rbf"))
+])
+
+param_grid = {
+    "svc__C": [0.1, 1, 10, 100],
+    "svc__gamma": [0.1, 0.5, 1, 2, 5]
+}
+
+search = GridSearchCV(pipe, param_grid, cv=5, scoring="accuracy")
+search.fit(X_train, y_train)
+
+print("best parameters:", search.best_params_)
+print("cross-validation accuracy:", search.best_score_)
+print("test accuracy:", search.score(X_test, y_test))
+```
+
+## 15.18 AI-assisted learning box
+
+::: {.ai-box}
+Use AI as a checking and exploration partner, not as a replacement for derivation.
+
+**Prompt 1: derivation check**
+
+> Starting from ridge regression, derive the dual solution $\alpha=(XX^T+\lambda I)^{-1}y$. Clearly state every matrix dimension and identify where the kernel trick enters.
+
+**Prompt 2: kernel validity**
+
+> I propose the similarity function $K(x,z)=\exp(-\|x-z\|^4)$. Is it always a valid positive semidefinite kernel? Explain what must be checked and suggest a numerical Gram-matrix test that can disprove validity on a finite sample.
+
+**Prompt 3: debugging**
+
+> My RBF kernel classifier has nearly perfect training accuracy but poor test accuracy. Give a diagnostic checklist involving $\gamma$, $\lambda$ or $C$, feature scaling, cross-validation, and train/test leakage.
+
+**Prompt 4: model comparison**
+
+> Compare kernel ridge classification, kernel logistic regression, and kernel SVM for a two-moons dataset. Discuss loss function, probability calibration, decision boundary, and computational cost.
+:::
+
+## 15.19 Exercises
+
+### Conceptual exercises
+
+1. Explain why a polynomial kernel can represent interaction terms without explicitly constructing them.
+2. Why is symmetry alone insufficient for kernel validity?
+3. Explain the difference between an RBF length scale $\ell$ and the parameter $\gamma$ used in many software packages.
+4. Compare ridge regression, kernel ridge regression, and Gaussian-process regression at the level of prediction formulas.
+5. Why does feature scaling matter before using an RBF kernel?
+
+### Mathematical exercises
+
+1. Show that the polynomial kernel
+   $$
+   K(x,z)=(1+xz)^2
+   $$
+   is positive semidefinite on $\mathbb R$ by constructing an explicit feature map.
+2. Derive the dual ridge solution
+   $$
+   \alpha=(XX^T+\lambda I)^{-1}y.
+   $$
+3. Let $K=U\operatorname{diag}(\mu_j)U^T$. Prove that the kernel ridge smoother matrix has degrees of freedom
+   $$
+   \operatorname{df}(\lambda)=\sum_j\frac{\mu_j}{\mu_j+\lambda}.
+   $$
+4. Derive the gradient of the kernel logistic objective
+   $$
+   J(\alpha)=\sum_i[\log(1+e^{(K\alpha)_i})-y_i(K\alpha)_i]+\frac{\lambda}{2}\alpha^TK\alpha.
+   $$
+5. Show that if $K_1$ and $K_2$ are positive semidefinite kernels, then $K_1+K_2$ is also positive semidefinite.
+
+### Computational exercises
+
+1. Implement kernel ridge regression from scratch for a one-dimensional nonlinear regression problem.
+2. Compare linear ridge, polynomial kernel ridge, and RBF kernel ridge on the same dataset.
+3. Use cross-validation to tune $\ell$ and $\lambda$.
+4. Train an RBF SVM on a two-moons dataset and visualize the decision boundary.
+5. Use random Fourier features with logistic regression and study how performance changes as the number of random features increases.
+
+## 15.20 Mini project prompt
+
+Choose a dataset where a linear model underfits. Examples include nonlinear classification data, chemical descriptors, image embeddings, or biological measurements.
+
+Your report should include:
+
+1. A baseline linear model.
+2. At least one exact kernel model.
+3. At least one approximate kernel model, such as random Fourier features or Nyström features.
+4. Cross-validation for kernel parameters and regularization.
+5. A visualization of fitted functions or decision boundaries when possible.
+6. A discussion of computational cost and scalability.
+7. An AI-assisted debugging appendix explaining how you checked feature scaling, leakage, overfitting, and kernel parameters.
+
+::: {.lab-box}
+**Companion lab.** The notebook [lab-15-kernel-methods-regression-classification.ipynb](../labs/lab-15-kernel-methods-regression-classification.ipynb) implements kernel ridge regression from scratch, kernel classification, RBF SVMs, and random Fourier feature approximations.
+:::
+
+## 15.21 Chapter summary
+
+Kernel methods provide a principled way to build nonlinear models from linear algorithms. The central move is to replace explicit feature vectors by kernel evaluations
+$$
+K(x,z)=\langle \phi(x),\phi(z)\rangle.
+$$
+Kernel ridge regression has the closed form
+$$
+\alpha=(K+\lambda I)^{-1}y,
+$$
+and prediction is
+$$
+\hat f(x)=\sum_{i=1}^n\alpha_iK(x_i,x).
+$$
+Kernel logistic regression replaces squared loss with logistic loss and estimates probabilities. Kernel SVMs replace logistic loss with hinge loss and focus on margins. The main practical challenges are kernel selection, hyperparameter tuning, feature scaling, and $O(n^2)$ to $O(n^3)$ computation for exact kernel matrices.

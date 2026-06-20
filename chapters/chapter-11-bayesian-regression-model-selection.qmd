@@ -1,0 +1,993 @@
+---
+title: "Chapter 11. Bayesian Regression, Regularization, and Model Selection"
+---
+
+::: {.hero-box}
+**Part:** Bayesian and Probabilistic Machine Learning  
+**Chapter goal:** Regularization can be read as prior information. Bayesian regression makes this connection explicit: instead of returning only one coefficient vector, we return a posterior distribution, posterior predictive uncertainty, and evidence-based tools for comparing models.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Derive the posterior distribution for Bayesian linear regression with a Gaussian prior and Gaussian noise.
+2. Explain why ridge regression is the MAP estimator under a Gaussian prior.
+3. Explain why lasso is the MAP estimator under a Laplace prior.
+4. Compute posterior predictive distributions and distinguish parameter uncertainty from observation noise.
+5. Use conjugate normal-inverse-gamma priors when the noise variance is unknown.
+6. Derive the log posterior, gradient, and Hessian for Bayesian logistic regression.
+7. Use the Laplace approximation to approximate nonconjugate posteriors.
+8. Define marginal likelihood, evidence, Bayes factors, AIC/BIC connections, and the Bayesian Occam factor.
+9. Implement Bayesian regression and approximate Bayesian logistic regression in Python.
+10. Use AI tools responsibly to check derivations, stress-test prior assumptions, and explain posterior uncertainty.
+
+::: {.note}
+Chapter 10 introduced Bayes' rule, posterior distributions, Bayes classifiers, and Bayesian decision theory. This chapter applies the same logic to regression and classification models. The main message is that penalized optimization problems can often be reinterpreted as Bayesian posterior mode problems, while full Bayesian inference gives more than a point estimate: it gives uncertainty, prediction distributions, and model comparison through evidence.
+:::
+
+## 11.1 From point estimates to posterior distributions
+
+In ordinary least squares, we model
+$$
+y = X\beta + \varepsilon,
+\qquad
+\varepsilon \sim N(0,\sigma^2 I_n),
+$$
+where $X\in \mathbb R^{n\times p}$ is the design matrix, $y\in\mathbb R^n$, and $\beta\in\mathbb R^p$.
+
+The frequentist least-squares estimate is
+$$
+\hat\beta_{\mathrm{OLS}}
+=
+\arg\min_\beta \|y-X\beta\|_2^2.
+$$
+If $X^T X$ is invertible, then
+$$
+\hat\beta_{\mathrm{OLS}}=(X^T X)^{-1}X^T y.
+$$
+
+Bayesian regression changes the object of inference. Instead of asking only for one best $\hat\beta$, we ask for
+$$
+p(\beta\mid X,y).
+$$
+That posterior describes which coefficient vectors are plausible after seeing the data.
+
+::: {.theory-box}
+**Bayesian regression template.** A Bayesian regression model has three components:
+
+1. likelihood: $p(y\mid X,\beta,\sigma^2)$,
+2. prior: $p(\beta)$, possibly also $p(\sigma^2)$,
+3. posterior:
+   $$
+   p(\beta\mid X,y)
+   \propto
+   p(y\mid X,\beta,\sigma^2)p(\beta).
+   $$
+:::
+
+The posterior can be summarized by a mean, covariance matrix, credible intervals, posterior samples, or a posterior predictive distribution for new observations.
+
+## 11.2 Gaussian likelihood and Gaussian prior
+
+Assume the Gaussian linear model
+$$
+y\mid X,\beta,\sigma^2 \sim N(X\beta,\sigma^2 I_n).
+$$
+The likelihood is
+$$
+p(y\mid X,\beta,\sigma^2)
+=
+(2\pi\sigma^2)^{-n/2}
+\exp\left(-\frac{1}{2\sigma^2}\|y-X\beta\|_2^2\right).
+$$
+
+Now impose a Gaussian prior
+$$
+\beta \sim N(m_0,S_0),
+$$
+where $m_0\in\mathbb R^p$ and $S_0\in\mathbb R^{p\times p}$ is positive definite. Its density is proportional to
+$$
+p(\beta)
+\propto
+\exp\left(-\frac12(\beta-m_0)^T S_0^{-1}(\beta-m_0)\right).
+$$
+
+The posterior is proportional to likelihood times prior:
+$$
+p(\beta\mid X,y,\sigma^2)
+\propto
+\exp\left(
+-\frac{1}{2\sigma^2}\|y-X\beta\|_2^2
+-\frac12(\beta-m_0)^T S_0^{-1}(\beta-m_0)
+\right).
+$$
+
+Because this exponent is a quadratic function of $\beta$, the posterior is also Gaussian.
+
+::: {.theory-box}
+**Posterior for Bayesian linear regression.** If
+$$
+y\mid X,\beta,\sigma^2\sim N(X\beta,\sigma^2 I_n),
+\qquad
+\beta\sim N(m_0,S_0),
+$$
+then
+$$
+\beta\mid X,y,\sigma^2 \sim N(m_n,S_n),
+$$
+where
+$$
+S_n = \left(S_0^{-1}+\frac{1}{\sigma^2}X^T X\right)^{-1}
+$$
+and
+$$
+m_n
+=
+S_n\left(S_0^{-1}m_0+\frac{1}{\sigma^2}X^T y\right).
+$$
+:::
+
+The posterior precision matrix is
+$$
+S_n^{-1}
+=
+S_0^{-1}+\frac{1}{\sigma^2}X^T X.
+$$
+This formula has a useful interpretation:
+
+- prior precision: $S_0^{-1}$,
+- data precision: $\frac{1}{\sigma^2}X^T X$,
+- posterior precision: prior precision plus data precision.
+
+Thus, more data or smaller noise makes the posterior more concentrated.
+
+## 11.3 Completing the square
+
+To derive the posterior, expand the negative log posterior up to constants independent of $\beta$:
+$$
+\frac{1}{2\sigma^2}(y-X\beta)^T(y-X\beta)
++
+\frac12(\beta-m_0)^T S_0^{-1}(\beta-m_0).
+$$
+The terms involving $\beta$ are
+$$
+\frac12\beta^T\left(\frac{1}{\sigma^2}X^T X+S_0^{-1}\right)\beta
+-
+\beta^T\left(\frac{1}{\sigma^2}X^T y+S_0^{-1}m_0\right).
+$$
+Define
+$$
+S_n^{-1}=S_0^{-1}+\frac{1}{\sigma^2}X^T X,
+\qquad
+b_n=S_0^{-1}m_0+\frac{1}{\sigma^2}X^T y.
+$$
+Then
+$$
+m_n=S_n b_n.
+$$
+The quadratic expression becomes
+$$
+\frac12(\beta-m_n)^T S_n^{-1}(\beta-m_n)+\text{constant},
+$$
+which is exactly the kernel of a multivariate Gaussian distribution.
+
+::: {.callout-tip}
+This derivation is one of the most important algebraic patterns in Bayesian machine learning: likelihood contributes a quadratic term, prior contributes a quadratic term, and conjugacy follows because the posterior remains quadratic in the parameter.
+:::
+
+## 11.4 Posterior predictive distribution
+
+Suppose we want to predict at a new feature vector $x_\ast\in\mathbb R^p$.
+The latent mean is
+$$
+f_\ast=x_\ast^T\beta.
+$$
+Since $\beta\mid X,y\sim N(m_n,S_n)$, the posterior distribution of $f_\ast$ is
+$$
+f_\ast\mid X,y,x_\ast
+\sim
+N(x_\ast^T m_n,\; x_\ast^T S_n x_\ast).
+$$
+
+If a future observation includes new noise,
+$$
+y_\ast=x_\ast^T\beta+\varepsilon_\ast,
+\qquad
+\varepsilon_\ast\sim N(0,\sigma^2),
+$$
+then
+$$
+y_\ast\mid X,y,x_\ast
+\sim
+N(x_\ast^T m_n,\; \sigma^2+x_\ast^T S_n x_\ast).
+$$
+
+::: {.theory-box}
+**Two kinds of uncertainty.** In Bayesian linear regression,
+$$
+\operatorname{Var}(y_\ast\mid X,y,x_\ast)
+=
+\underbrace{\sigma^2}_{\text{irreducible observation noise}}
++
+\underbrace{x_\ast^T S_n x_\ast}_{\text{posterior parameter uncertainty}}.
+$$
+:::
+
+This distinction is important in modern AI. A model may be uncertain because the output is inherently noisy, or because the model has not seen enough data in that region of feature space.
+
+## 11.5 Interactive module: Bayesian linear regression uncertainty
+
+The interactive below shows how a Gaussian prior, noise level, and sample size affect the posterior mean and posterior predictive band.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch11-lin-n">Sample size $n$:</label>
+  <input id="ch11-lin-n" type="range" min="3" max="40" step="1" value="8">
+  <span id="ch11-lin-n-value">8</span>
+</div>
+<div class="control-row">
+  <label for="ch11-lin-noise">Noise $\sigma$:</label>
+  <input id="ch11-lin-noise" type="range" min="0.10" max="1.50" step="0.05" value="0.45">
+  <span id="ch11-lin-noise-value">0.45</span>
+</div>
+<div class="control-row">
+  <label for="ch11-lin-prior">Prior scale $\tau$:</label>
+  <input id="ch11-lin-prior" type="range" min="0.20" max="5.00" step="0.05" value="1.00">
+  <span id="ch11-lin-prior-value">1.00</span>
+</div>
+<div id="ch11-linear-demo" class="plotly-demo"></div>
+<div id="ch11-linear-summary" class="small-note"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh11BayesianLinearDemo({
+    plotId: "ch11-linear-demo",
+    summaryId: "ch11-linear-summary",
+    nId: "ch11-lin-n",
+    nValueId: "ch11-lin-n-value",
+    noiseId: "ch11-lin-noise",
+    noiseValueId: "ch11-lin-noise-value",
+    priorId: "ch11-lin-prior",
+    priorValueId: "ch11-lin-prior-value"
+  });
+});
+</script>
+:::
+
+The posterior mean is pulled between two sources of information:
+
+- the prior mean, here zero;
+- the data, through $X^T y$.
+
+A smaller prior scale $\tau$ means a stronger prior belief that the coefficients are near zero. A larger sample size or smaller noise level makes the data dominate the prior.
+
+## 11.6 MAP estimation and regularization
+
+The posterior mode is called the maximum a posteriori estimate:
+$$
+\hat\beta_{\mathrm{MAP}}
+=
+\arg\max_\beta p(\beta\mid X,y).
+$$
+Equivalently,
+$$
+\hat\beta_{\mathrm{MAP}}
+=
+\arg\min_\beta\left\{-\log p(y\mid X,\beta)-\log p(\beta)\right\}.
+$$
+
+Assume
+$$
+\beta\sim N(0,\tau^2 I_p).
+$$
+Then
+$$
+-\log p(\beta)=\frac{1}{2\tau^2}\|\beta\|_2^2+\text{constant}.
+$$
+The negative log likelihood is
+$$
+-\log p(y\mid X,\beta)
+=
+\frac{1}{2\sigma^2}\|y-X\beta\|_2^2+\text{constant}.
+$$
+Therefore the MAP estimator solves
+$$
+\hat\beta_{\mathrm{MAP}}
+=
+\arg\min_\beta
+\left\{
+\frac{1}{2\sigma^2}\|y-X\beta\|_2^2
++
+\frac{1}{2\tau^2}\|\beta\|_2^2
+\right\}.
+$$
+Multiplying by $2\sigma^2$ gives
+$$
+\hat\beta_{\mathrm{MAP}}
+=
+\arg\min_\beta
+\left\{
+\|y-X\beta\|_2^2
++
+\lambda\|\beta\|_2^2
+\right\},
+\qquad
+\lambda=\frac{\sigma^2}{\tau^2}.
+$$
+This is exactly ridge regression.
+
+::: {.theory-box}
+**Ridge as Bayesian MAP.** Ridge regression is the posterior mode under a Gaussian prior:
+$$
+\beta\sim N(0,\tau^2 I_p),
+\qquad
+\lambda=\sigma^2/\tau^2.
+$$
+Large noise $\sigma^2$ or small prior scale $\tau^2$ increases regularization.
+:::
+
+## 11.7 Interactive module: prior scale, noise, and ridge penalty
+
+The relation
+$$
+\lambda=\frac{\sigma^2}{\tau^2}
+$$
+shows that regularization is not just an optimization trick. It is a ratio between observation noise and prior coefficient variation.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch11-ridge-sigma">Noise $\sigma$:</label>
+  <input id="ch11-ridge-sigma" type="range" min="0.10" max="3.00" step="0.05" value="1.00">
+  <span id="ch11-ridge-sigma-value">1.00</span>
+</div>
+<div class="control-row">
+  <label for="ch11-ridge-tau">Prior scale $\tau$:</label>
+  <input id="ch11-ridge-tau" type="range" min="0.10" max="3.00" step="0.05" value="1.00">
+  <span id="ch11-ridge-tau-value">1.00</span>
+</div>
+<div id="ch11-ridge-demo" class="plotly-demo"></div>
+<div id="ch11-ridge-summary" class="small-note"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh11RidgePriorDemo({
+    plotId: "ch11-ridge-demo",
+    summaryId: "ch11-ridge-summary",
+    sigmaId: "ch11-ridge-sigma",
+    sigmaValueId: "ch11-ridge-sigma-value",
+    tauId: "ch11-ridge-tau",
+    tauValueId: "ch11-ridge-tau-value"
+  });
+});
+</script>
+:::
+
+A small $\tau$ encodes the prior belief that coefficients should be close to zero. A large $\sigma$ says the data are noisy, so the prior should have greater influence.
+
+## 11.8 Lasso as MAP under a Laplace prior
+
+The lasso estimator solves
+$$
+\hat\beta_{\mathrm{lasso}}
+=
+\arg\min_\beta
+\left\{
+\|y-X\beta\|_2^2+\lambda\|\beta\|_1
+\right\}.
+$$
+This can also be read as a MAP estimator.
+
+The Laplace distribution with scale $b>0$ has density
+$$
+p(\beta_j)=\frac{1}{2b}\exp\left(-\frac{|\beta_j|}{b}\right).
+$$
+If the prior factors as
+$$
+p(\beta)=\prod_{j=1}^p \frac{1}{2b}\exp\left(-\frac{|\beta_j|}{b}\right),
+$$
+then
+$$
+-\log p(\beta)
+=
+\frac{1}{b}\|\beta\|_1+\text{constant}.
+$$
+Combining this prior with the Gaussian likelihood gives a lasso-type objective.
+
+::: {.theory-box}
+**Lasso as Bayesian MAP.** The lasso is the posterior mode under independent Laplace priors on the coefficients. The sharp peak of the Laplace prior at zero encourages sparse MAP estimates.
+:::
+
+There is an important caveat. A MAP estimate is not the same as the full posterior. The lasso returns a sparse point estimate, but the posterior distribution may not be exactly sparse. Bayesian sparsity can also be modeled with spike-and-slab priors or global-local shrinkage priors such as the horseshoe prior.
+
+## 11.9 Prior geometry and shrinkage
+
+The prior controls the geometry of regularization.
+
+| Prior on $\beta$ | Negative log prior | MAP penalty | Typical effect |
+|---|---:|---:|---|
+| Gaussian $N(0,\tau^2 I)$ | proportional to $\|\beta\|_2^2$ | ridge | smooth shrinkage |
+| Laplace | proportional to $\|\beta\|_1$ | lasso | sparse MAP |
+| Gaussian with covariance $S_0$ | proportional to $\beta^T S_0^{-1}\beta$ | generalized ridge | direction-dependent shrinkage |
+| Spike-and-slab | mixture prior | nonconvex selection | explicit variable inclusion |
+
+The prior is therefore an assumption about which coefficient vectors are plausible before seeing the data. In high-dimensional machine learning, this assumption is not optional: without some restriction, many models fit the training data equally well but generalize poorly.
+
+## 11.10 Unknown noise variance and conjugate priors
+
+So far we treated $\sigma^2$ as known. In practice, it is usually unknown. A conjugate Bayesian model uses
+$$
+\beta\mid \sigma^2 \sim N(m_0,\sigma^2 V_0),
+\qquad
+\sigma^2\sim \operatorname{InvGamma}(a_0,b_0).
+$$
+The likelihood is still
+$$
+y\mid X,\beta,\sigma^2\sim N(X\beta,\sigma^2 I_n).
+$$
+Then the posterior is normal-inverse-gamma:
+$$
+\beta\mid \sigma^2,X,y\sim N(m_n,\sigma^2 V_n),
+\qquad
+\sigma^2\mid X,y\sim \operatorname{InvGamma}(a_n,b_n),
+$$
+where
+$$
+V_n=(V_0^{-1}+X^T X)^{-1},
+$$
+$$
+m_n=V_n(V_0^{-1}m_0+X^T y),
+$$
+$$
+a_n=a_0+\frac n2,
+$$
+and
+$$
+b_n=b_0+rac12\left(y^T y+m_0^T V_0^{-1}m_0-m_n^T V_n^{-1}m_n\right).
+$$
+
+After integrating out $\sigma^2$, the posterior predictive distribution becomes a Student-$t$ distribution. This gives heavier tails than the Gaussian predictive distribution and reflects uncertainty about the noise level.
+
+## 11.11 Bayesian logistic regression
+
+For binary classification, let
+$$
+y_i\in\{0,1\},
+\qquad
+p_i=P(y_i=1\mid x_i,\beta)=\sigma(x_i^T\beta),
+$$
+where
+$$
+\sigma(t)=\frac{1}{1+e^{-t}}.
+$$
+The likelihood is
+$$
+p(y\mid X,\beta)
+=
+\prod_{i=1}^n p_i^{y_i}(1-p_i)^{1-y_i}.
+$$
+The log likelihood is
+$$
+\ell(\beta)
+=
+\sum_{i=1}^n\left[y_i x_i^T\beta-\log(1+e^{x_i^T\beta})\right].
+$$
+
+Use a Gaussian prior
+$$
+\beta\sim N(0,\tau^2 I_p).
+$$
+Then the log posterior, up to an additive constant, is
+$$
+\log p(\beta\mid X,y)
+=
+\sum_{i=1}^n\left[y_i x_i^T\beta-\log(1+e^{x_i^T\beta})\right]
+-rac{1}{2\tau^2}\beta^T\beta.
+$$
+
+The gradient is
+$$
+\nabla \log p(\beta\mid X,y)
+=
+X^T(y-p)-\frac{1}{\tau^2}\beta,
+$$
+where $p=(p_1,\ldots,p_n)^T$.
+
+The Hessian is
+$$
+\nabla^2 \log p(\beta\mid X,y)
+=
+-X^T W X-\frac{1}{\tau^2}I_p,
+$$
+where
+$$
+W=\operatorname{diag}(p_i(1-p_i)).
+$$
+
+Unlike Bayesian linear regression, this posterior is not Gaussian in closed form. We need approximation or sampling.
+
+## 11.12 Laplace approximation
+
+Suppose a posterior has density
+$$
+p(\theta\mid\mathcal D)
+\propto
+\exp(g(\theta)),
+$$
+where $g(\theta)$ is the log posterior up to a constant. Let
+$$
+\hat\theta=\arg\max_\theta g(\theta)
+$$
+be the MAP estimate. A second-order Taylor expansion around $\hat\theta$ gives
+$$
+g(\theta)
+\approx
+g(\hat\theta)
+-rac12(\theta-\hat\theta)^T H(\theta-\hat\theta),
+$$
+where
+$$
+H=-\nabla^2 g(\hat\theta)
+$$
+is the negative Hessian at the mode. Therefore
+$$
+p(\theta\mid\mathcal D)
+\approx
+N(\hat\theta,H^{-1}).
+$$
+
+::: {.theory-box}
+**Laplace approximation.** Approximate a posterior by a Gaussian centered at the MAP estimator, with covariance equal to the inverse negative Hessian of the log posterior:
+$$
+p(\theta\mid\mathcal D)
+\approx
+N(\hat\theta,[-\nabla^2\log p(\theta\mid\mathcal D)|_{\theta=\hat\theta}]^{-1}).
+$$
+:::
+
+For Bayesian logistic regression with Gaussian prior,
+$$
+H=X^T W X+\frac{1}{\tau^2}I_p
+$$
+at the MAP estimate.
+
+## 11.13 Interactive module: logistic posterior and Laplace approximation
+
+The next module shows a one-dimensional Bayesian logistic regression posterior for the slope coefficient. The Laplace approximation matches the posterior near the mode, but may be less accurate in the tails.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch11-log-prior">Prior scale $\tau$:</label>
+  <input id="ch11-log-prior" type="range" min="0.30" max="5.00" step="0.05" value="1.50">
+  <span id="ch11-log-prior-value">1.50</span>
+</div>
+<div class="control-row">
+  <label for="ch11-log-sep">Class separation:</label>
+  <input id="ch11-log-sep" type="range" min="0.20" max="3.00" step="0.05" value="1.20">
+  <span id="ch11-log-sep-value">1.20</span>
+</div>
+<div id="ch11-logistic-demo" class="plotly-demo"></div>
+<div id="ch11-logistic-summary" class="small-note"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh11LogisticLaplaceDemo({
+    plotId: "ch11-logistic-demo",
+    summaryId: "ch11-logistic-summary",
+    priorId: "ch11-log-prior",
+    priorValueId: "ch11-log-prior-value",
+    separationId: "ch11-log-sep",
+    separationValueId: "ch11-log-sep-value"
+  });
+});
+</script>
+:::
+
+When the data are highly separated, the likelihood may favor very large coefficients. The Gaussian prior prevents coefficients from escaping to infinity and makes the posterior proper.
+
+## 11.14 Marginal likelihood and evidence
+
+Bayesian model comparison uses the marginal likelihood, also called the evidence:
+$$
+p(y\mid X,M)
+=
+\int p(y\mid X,\theta,M)p(\theta\mid M)\,d\theta.
+$$
+Here $M$ denotes a model. For example, $M$ may specify which predictors are included, which polynomial degree is used, or which prior scale is assumed.
+
+The evidence averages the likelihood over the prior distribution. This is different from maximizing likelihood. A very flexible model may fit some parameter values extremely well, but if most prior parameter values fit poorly, the average likelihood may still be small.
+
+::: {.theory-box}
+**Evidence as automatic complexity control.** The marginal likelihood rewards models that predict the observed data well before seeing the data. It penalizes models that spread prior probability over many parameter settings that do not explain the data.
+:::
+
+For two models $M_1$ and $M_2$, the Bayes factor is
+$$
+BF_{12}
+=
+\frac{p(y\mid X,M_1)}{p(y\mid X,M_2)}.
+$$
+If prior model probabilities are equal, then the posterior odds equal the Bayes factor.
+
+## 11.15 Evidence for Bayesian linear regression
+
+For the Gaussian prior model
+$$
+\beta\sim N(m_0,S_0),
+\qquad
+ y\mid \beta,X\sim N(X\beta,\sigma^2 I_n),
+$$
+we can integrate out $\beta$. Since a linear transformation of a Gaussian variable is Gaussian,
+$$
+X\beta\sim N(Xm_0,XS_0X^T).
+$$
+Adding independent noise gives
+$$
+y\mid X\sim N(Xm_0,\; \sigma^2 I_n+XS_0X^T).
+$$
+Therefore
+$$
+p(y\mid X,M)
+=\mathcal N(y;Xm_0,\sigma^2 I_n+XS_0X^T).
+$$
+The log evidence is
+$$
+\log p(y\mid X,M)
+=-\frac n2\log(2\pi)
+-rac12\log |C|
+-rac12(y-Xm_0)^T C^{-1}(y-Xm_0),
+$$
+where
+$$
+C=\sigma^2 I_n+XS_0X^T.
+$$
+
+The term $\log|C|$ is the complexity penalty. It grows when the model spreads probability over a large range of possible outputs.
+
+## 11.16 AIC, BIC, and Laplace evidence approximation
+
+For many models, the exact evidence integral is not available. The Laplace approximation gives
+$$
+p(y\mid M)
+=\int p(y\mid \theta,M)p(\theta\mid M)d\theta
+\approx
+p(y\mid \hat\theta,M)p(\hat\theta\mid M)(2\pi)^{p/2}|H|^{-1/2},
+$$
+where $H$ is the negative Hessian of the log posterior at the mode.
+
+BIC is a large-sample approximation to evidence-based model selection:
+$$
+\mathrm{BIC}
+=-2\log p(y\mid \hat\theta,M)+p\log n.
+$$
+Lower BIC is better. The penalty $p\log n$ discourages unnecessary parameters.
+
+AIC instead estimates out-of-sample predictive quality:
+$$
+\mathrm{AIC}
+=-2\log p(y\mid \hat\theta,M)+2p.
+$$
+
+| Criterion | Main goal | Penalty | Common use |
+|---|---|---:|---|
+| AIC | predictive risk approximation | $2p$ | prediction-oriented comparison |
+| BIC | evidence approximation | $p\log n$ | model identification/evidence-style comparison |
+| CV | empirical generalization estimate | implicit | flexible ML model selection |
+| Marginal likelihood | Bayesian predictive probability of data | automatic Occam factor | prior-sensitive model comparison |
+
+## 11.17 Interactive module: evidence and the Occam factor
+
+This module compares polynomial regression models using a simple Bayesian evidence calculation with a Gaussian prior on coefficients. Models that are too rigid underfit; models that are too flexible may waste prior probability on unnecessary functions.
+
+::: {.interactive-card}
+<div class="control-row">
+  <label for="ch11-ev-noise">Noise $\sigma$:</label>
+  <input id="ch11-ev-noise" type="range" min="0.10" max="1.00" step="0.05" value="0.35">
+  <span id="ch11-ev-noise-value">0.35</span>
+</div>
+<div class="control-row">
+  <label for="ch11-ev-prior">Prior scale $\tau$:</label>
+  <input id="ch11-ev-prior" type="range" min="0.20" max="5.00" step="0.05" value="1.00">
+  <span id="ch11-ev-prior-value">1.00</span>
+</div>
+<div id="ch11-evidence-demo" class="plotly-demo"></div>
+<div id="ch11-evidence-summary" class="small-note"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh11EvidenceDemo({
+    plotId: "ch11-evidence-demo",
+    summaryId: "ch11-evidence-summary",
+    noiseId: "ch11-ev-noise",
+    noiseValueId: "ch11-ev-noise-value",
+    priorId: "ch11-ev-prior",
+    priorValueId: "ch11-ev-prior-value"
+  });
+});
+</script>
+:::
+
+Evidence is prior-sensitive. This is a feature and a warning. It lets us encode genuine prior assumptions, but it also means careless priors can produce misleading model comparisons.
+
+## 11.18 Empirical Bayes
+
+In empirical Bayes, we estimate prior hyperparameters from the data. For Bayesian linear regression, a hyperparameter might be the prior scale $\tau$ or the noise variance $\sigma^2$.
+
+One approach chooses hyperparameters by maximizing the evidence:
+$$
+\hat\tau
+=
+\arg\max_\tau p(y\mid X,\tau).
+$$
+This is also called type-II maximum likelihood.
+
+Empirical Bayes is useful because it automates prior strength selection. However, it also reuses the data to choose the prior, so uncertainty in the hyperparameters may be underestimated.
+
+## 11.19 Python example: Bayesian linear regression from scratch
+
+```{python}
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7)
+
+n = 30
+x = np.linspace(-2, 2, n)
+X = np.column_stack([np.ones(n), x])
+true_beta = np.array([0.5, 1.3])
+sigma = 0.45
+y = X @ true_beta + rng.normal(0, sigma, size=n)
+
+# Prior beta ~ N(m0, S0)
+m0 = np.zeros(2)
+tau = 1.0
+S0 = tau**2 * np.eye(2)
+
+Sn = np.linalg.inv(np.linalg.inv(S0) + (X.T @ X) / sigma**2)
+mn = Sn @ (np.linalg.inv(S0) @ m0 + X.T @ y / sigma**2)
+
+print("Posterior mean:", mn)
+print("Posterior covariance:\n", Sn)
+```
+
+Now compute a posterior predictive band.
+
+```{python}
+x_grid = np.linspace(-2.5, 2.5, 200)
+X_grid = np.column_stack([np.ones_like(x_grid), x_grid])
+
+mean_grid = X_grid @ mn
+latent_var = np.sum((X_grid @ Sn) * X_grid, axis=1)
+pred_var = sigma**2 + latent_var
+pred_sd = np.sqrt(pred_var)
+
+plt.figure(figsize=(7, 4))
+plt.scatter(x, y, label="data")
+plt.plot(x_grid, mean_grid, label="posterior mean")
+plt.fill_between(
+    x_grid,
+    mean_grid - 1.96 * pred_sd,
+    mean_grid + 1.96 * pred_sd,
+    alpha=0.25,
+    label="95% predictive band"
+)
+plt.xlabel("x")
+plt.ylabel("y")
+plt.title("Bayesian linear regression predictive uncertainty")
+plt.legend()
+plt.show()
+```
+
+## 11.20 Python example: ridge as Bayesian MAP
+
+```{python}
+from sklearn.linear_model import Ridge
+
+# Ridge objective in scikit-learn uses ||y-Xb||^2 + alpha ||b||^2.
+alpha = sigma**2 / tau**2
+ridge = Ridge(alpha=alpha, fit_intercept=False)
+ridge.fit(X, y)
+
+print("Bayesian posterior mean:", mn)
+print("Ridge/MAP estimate:", ridge.coef_)
+```
+
+With a Gaussian prior and Gaussian likelihood, the posterior mean equals the posterior mode. Therefore ridge and Bayesian MAP coincide. The full Bayesian analysis additionally gives posterior covariance and predictive uncertainty.
+
+## 11.21 Python example: Laplace approximation for Bayesian logistic regression
+
+```{python}
+from scipy.special import expit
+from scipy.optimize import minimize
+
+rng = np.random.default_rng(11)
+n = 80
+x = rng.normal(size=n)
+X = np.column_stack([np.ones(n), x])
+beta_true = np.array([-0.3, 1.8])
+p = expit(X @ beta_true)
+y = rng.binomial(1, p)
+
+tau = 2.0
+prior_precision = 1 / tau**2
+
+def neg_log_posterior(beta):
+    eta = X @ beta
+    # negative log likelihood plus negative log Gaussian prior
+    nll = np.sum(np.logaddexp(0, eta) - y * eta)
+    penalty = 0.5 * prior_precision * np.dot(beta, beta)
+    return nll + penalty
+
+def grad_neg_log_posterior(beta):
+    eta = X @ beta
+    p = expit(eta)
+    return X.T @ (p - y) + prior_precision * beta
+
+res = minimize(
+    neg_log_posterior,
+    x0=np.zeros(2),
+    jac=grad_neg_log_posterior,
+    method="BFGS"
+)
+
+beta_map = res.x
+p_map = expit(X @ beta_map)
+W = p_map * (1 - p_map)
+H = X.T @ (X * W[:, None]) + prior_precision * np.eye(2)
+Sigma_laplace = np.linalg.inv(H)
+
+print("MAP estimate:", beta_map)
+print("Laplace covariance:\n", Sigma_laplace)
+```
+
+The Laplace approximation is
+$$
+\beta\mid X,y \approx N(\hat\beta_{\mathrm{MAP}}, H^{-1}).
+$$
+This gives approximate standard errors and approximate posterior intervals.
+
+```{python}
+std = np.sqrt(np.diag(Sigma_laplace))
+intervals = np.column_stack([beta_map - 1.96 * std, beta_map + 1.96 * std])
+print("Approximate 95% intervals:\n", intervals)
+```
+
+## 11.22 Python example: evidence for polynomial Bayesian regression
+
+```{python}
+from numpy.linalg import slogdet, solve
+
+rng = np.random.default_rng(5)
+n = 35
+x = np.linspace(-1, 1, n)
+y = np.sin(3 * x) + rng.normal(0, 0.25, size=n)
+
+sigma = 0.25
+tau = 1.0
+
+def design_matrix(x, degree):
+    return np.column_stack([x**j for j in range(degree + 1)])
+
+def log_evidence_gaussian_prior(X, y, sigma, tau):
+    n = len(y)
+    C = sigma**2 * np.eye(n) + tau**2 * (X @ X.T)
+    sign, logdet = slogdet(C)
+    if sign <= 0:
+        return -np.inf
+    quad = y @ solve(C, y)
+    return -0.5 * (n * np.log(2 * np.pi) + logdet + quad)
+
+records = []
+for degree in range(0, 11):
+    Xd = design_matrix(x, degree)
+    logev = log_evidence_gaussian_prior(Xd, y, sigma, tau)
+    beta_hat = np.linalg.lstsq(Xd, y, rcond=None)[0]
+    mse = np.mean((y - Xd @ beta_hat)**2)
+    records.append((degree, logev, mse))
+
+for degree, logev, mse in records:
+    print(f"degree={degree:2d}, log evidence={logev:8.3f}, training MSE={mse:7.4f}")
+```
+
+Training MSE usually decreases as degree increases. Evidence often peaks at an intermediate degree because it balances fit and complexity.
+
+## 11.23 AI-assisted learning box
+
+::: {.ai-box}
+**Use AI as a derivation checker, not as an authority.** Good prompts for this chapter:
+
+1. "Derive the posterior mean and covariance for Bayesian linear regression. Show every completing-the-square step."
+2. "Explain why ridge regression is a MAP estimator under a Gaussian prior. Identify the relationship between $\lambda$, $\sigma^2$, and $\tau^2$."
+3. "For Bayesian logistic regression, derive the gradient and Hessian of the log posterior. Check signs carefully."
+4. "Give an example where the Laplace approximation may fail. Explain geometrically."
+5. "Compare AIC, BIC, cross-validation, and marginal likelihood for model selection. Give one case where they may disagree."
+
+After receiving an answer, verify the formulas by checking dimensions. For example, $S_n$ must be $p\times p$, $X^T y$ must be $p\times 1$, and $x_\ast^T S_n x_\ast$ must be a scalar variance.
+:::
+
+## 11.24 Common mistakes
+
+1. **Confusing likelihood and posterior.** The likelihood is a function of parameters after data are fixed; the posterior is a probability distribution over parameters.
+2. **Forgetting the prior precision.** In Bayesian linear regression, posterior precision is prior precision plus data precision.
+3. **Equating MAP with full Bayesian inference.** MAP is only one point. It does not give posterior uncertainty by itself.
+4. **Using predictive variance incorrectly.** Predicting a noisy observation requires adding $\sigma^2$ to the latent-function variance.
+5. **Ignoring prior sensitivity in evidence.** Marginal likelihood depends on the prior, so prior choices should be justified.
+6. **Using Laplace approximation without checking shape.** If the posterior is skewed, multimodal, or heavy-tailed, a single Gaussian approximation may be misleading.
+
+## 11.25 Exercises
+
+### Exercise 1. Posterior derivation
+
+Assume
+$$
+y\mid \beta\sim N(X\beta,\sigma^2 I),
+\qquad
+\beta\sim N(0,\tau^2 I).
+$$
+Derive the posterior covariance and posterior mean.
+
+### Exercise 2. Ridge-MAP equivalence
+
+Show that the posterior mode solves
+$$
+\min_\beta \|y-X\beta\|_2^2+\lambda\|\beta\|_2^2.
+$$
+Find $\lambda$ in terms of $\sigma^2$ and $\tau^2$.
+
+### Exercise 3. Posterior prediction
+
+Let $x_\ast$ be a new feature vector. Derive
+$$
+E[y_\ast\mid X,y,x_\ast]
+$$
+and
+$$
+\operatorname{Var}(y_\ast\mid X,y,x_\ast).
+$$
+Explain which part is reducible by collecting more data.
+
+### Exercise 4. Logistic Hessian
+
+For Bayesian logistic regression with Gaussian prior, derive
+$$
+\nabla^2 \log p(\beta\mid X,y)
+=
+-X^T W X-\tau^{-2}I.
+$$
+Why is the log posterior concave?
+
+### Exercise 5. Evidence and polynomial degree
+
+Simulate data from a nonlinear function. Compare polynomial degrees using training MSE, cross-validation, BIC, and Bayesian evidence. Which criterion chooses the largest degree? Which chooses the smallest?
+
+## 11.26 Mini project prompt
+
+Choose a regression or binary-classification dataset. Build the following models:
+
+1. ordinary least squares or standard logistic regression;
+2. ridge or regularized logistic regression;
+3. Bayesian linear regression or Bayesian logistic regression with Laplace approximation;
+4. at least two different prior scales.
+
+Your report should include:
+
+- the likelihood and prior assumptions;
+- the MAP objective;
+- posterior uncertainty or approximate posterior uncertainty;
+- predictive performance on a test set;
+- a prior-sensitivity discussion;
+- a short explanation of whether evidence, cross-validation, or test performance gives the clearest model choice.
+
+::: {.callout-note}
+For applied projects, do not report only a point estimate. Show uncertainty: credible intervals for coefficients, predictive intervals, posterior class probabilities, or prior-sensitivity curves.
+:::
+
+## 11.27 Chapter summary
+
+Bayesian regression provides a unified way to connect probability, optimization, regularization, and uncertainty.
+
+- Gaussian likelihood plus Gaussian prior gives a closed-form Gaussian posterior.
+- Ridge regression is the MAP estimator under a Gaussian prior.
+- Lasso is the MAP estimator under a Laplace prior.
+- Posterior predictive distributions separate observation noise from parameter uncertainty.
+- Bayesian logistic regression is nonconjugate but can be approximated using Laplace approximation.
+- Marginal likelihood compares models by averaging likelihood over the prior.
+- Evidence automatically penalizes unnecessary complexity, but it depends on prior assumptions.
+
+The next chapter turns from analytic posterior formulas to simulation-based approximation. Monte Carlo methods estimate expectations and probabilities by random sampling, preparing us for MCMC in Chapter 13.

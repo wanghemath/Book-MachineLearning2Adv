@@ -1,0 +1,663 @@
+---
+title: "Chapter 23. Causal Inference, A/B Testing, and ML Evaluation"
+---
+
+::: {.hero-box}
+**Part:** Topological, Geometric, and Modern AI Extensions  
+**Chapter goal:** Prediction asks what is likely to happen. Causal inference asks what would happen under an intervention. This chapter develops the mathematical language of potential outcomes, randomized experiments, confounding, adjustment, propensity scores, A/B testing, power, and causal evaluation of machine learning systems.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Distinguish associational prediction from causal intervention.
+2. Use potential outcomes notation to define individual, average, conditional, and sample treatment effects.
+3. Explain the fundamental problem of causal inference.
+4. Derive unbiasedness of the difference-in-means estimator under complete randomization.
+5. State the assumptions behind observational causal identification: consistency, exchangeability, positivity, and SUTVA.
+6. Identify confounding, selection bias, post-treatment bias, collider bias, and Simpson's paradox.
+7. Use the back-door adjustment formula to identify causal effects from observed data.
+8. Estimate treatment effects using regression adjustment, inverse-propensity weighting, augmented inverse-propensity weighting, and matching-style intuition.
+9. Design and analyze an A/B test using difference in means, standard errors, confidence intervals, hypothesis tests, and power calculations.
+10. Explain multiple testing, guardrail metrics, heterogeneous treatment effects, and causal ML evaluation.
+11. Use AI tools to audit causal assumptions, write simulation code, and generate falsification checks without confusing prediction with causation.
+
+::: {.note}
+This chapter is deliberately placed after probabilistic modeling, MCMC, kernels, latent-variable methods, TDA, graphical models, and MDPs. Causal inference interacts with all of them: it uses probability, graphs, prediction models, optimization, and experimental design, but its target is different from ordinary prediction.
+:::
+
+## 23.1 Association is not intervention
+
+In supervised learning we typically observe
+$$
+\mathcal D=\{(x_i,y_i)\}_{i=1}^n
+$$
+and learn a predictor
+$$
+\hat f(x)\approx \mathbb E[Y\mid X=x].
+$$
+This is an **associational** target. It describes the distribution of $Y$ among units whose covariates equal $x$.
+
+Causal inference asks a different question. Let $A$ denote a treatment, decision, intervention, or exposure. We want to know what would happen if we set $A$ to a value:
+$$
+\mathbb E[Y\mid \operatorname{do}(A=a)].
+$$
+The notation $\operatorname{do}(A=a)$ means that we intervene and force treatment to be $a$, rather than merely conditioning on the event that treatment happened to be $a$.
+
+::: {.definition-box}
+**Association versus causation.**
+
+- Prediction target:
+  $$
+  \mathbb E[Y\mid A=a,X=x].
+  $$
+- Causal target:
+  $$
+  \mathbb E[Y^a\mid X=x]
+  \quad\text{or}\quad
+  \mathbb E[Y\mid \operatorname{do}(A=a),X=x].
+  $$
+
+These are generally not equal unless treatment assignment is ignorable after conditioning on the right variables.
+:::
+
+For example, suppose students who use a tutoring app have higher exam scores than students who do not. That may mean the app helps. It may also mean that motivated students are more likely to use the app. A machine learning model can predict score from app usage, but prediction alone does not answer whether assigning a student to the app would improve the score.
+
+## 23.2 Potential outcomes
+
+For a binary treatment $A\in\{0,1\}$, define two potential outcomes:
+$$
+Y_i(1)=\text{outcome unit }i\text{ would have under treatment},
+$$
+$$
+Y_i(0)=\text{outcome unit }i\text{ would have under control}.
+$$
+Only one of these is observed:
+$$
+Y_i=A_iY_i(1)+(1-A_i)Y_i(0).
+$$
+
+::: {.definition-box}
+The **individual treatment effect** is
+$$
+\tau_i=Y_i(1)-Y_i(0).
+$$
+The **average treatment effect**, or ATE, is
+$$
+\tau=\mathbb E[Y(1)-Y(0)].
+$$
+The **conditional average treatment effect**, or CATE, is
+$$
+\tau(x)=\mathbb E[Y(1)-Y(0)\mid X=x].
+$$
+The **average treatment effect on the treated**, or ATT, is
+$$
+\tau_{\mathrm{ATT}}=\mathbb E[Y(1)-Y(0)\mid A=1].
+$$
+:::
+
+The individual effect $\tau_i$ cannot be directly observed because we never observe both potential outcomes for the same unit at the same time. This is the **fundamental problem of causal inference**.
+
+The task is therefore not to estimate each missing counterfactual perfectly. Instead, we design experiments or use assumptions that allow us to identify average causal effects.
+
+## 23.3 Randomized experiments
+
+The cleanest design is a randomized experiment. Suppose $n_1$ units receive treatment and $n_0$ units receive control. The difference-in-means estimator is
+$$
+\hat\tau_{\mathrm{diff}}
+=
+\bar Y_1-\bar Y_0
+=
+\frac{1}{n_1}\sum_{i:A_i=1}Y_i
+-
+\frac{1}{n_0}\sum_{i:A_i=0}Y_i.
+$$
+
+Under random assignment, treatment is independent of potential outcomes:
+$$
+A_i\perp (Y_i(0),Y_i(1)).
+$$
+Then
+$$
+\mathbb E[\bar Y_1]=\mathbb E[Y(1)],
+\qquad
+\mathbb E[\bar Y_0]=\mathbb E[Y(0)],
+$$
+so
+$$
+\mathbb E[\hat\tau_{\mathrm{diff}}]=\mathbb E[Y(1)-Y(0)]=\tau.
+$$
+
+::: {.theory-box}
+**Unbiasedness under randomization.**
+
+If assignment is randomized and there is no interference between units, then the treated group is an unbiased sample from the population of treatment potential outcomes, and the control group is an unbiased sample from the population of control potential outcomes. Therefore the difference in sample means is unbiased for the ATE.
+:::
+
+For large samples, an approximate standard error is
+$$
+\widehat{\operatorname{se}}(\hat\tau)
+=
+\sqrt{\frac{s_1^2}{n_1}+\frac{s_0^2}{n_0}},
+$$
+where $s_1^2$ and $s_0^2$ are sample variances in the treatment and control groups.
+
+An approximate $95\%$ confidence interval is
+$$
+\hat\tau\pm 1.96\widehat{\operatorname{se}}(\hat\tau).
+$$
+
+## 23.4 Interactive module: confounding and Simpson's paradox
+
+The following module shows how aggregation can reverse the direction of an effect. The treatment can look harmful overall even if it is helpful in each subgroup, or vice versa. The hidden variable is a confounder because it affects both treatment probability and outcome.
+
+::: {.interactive-card}
+<div id="ch23-simpson" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() { ML2.renderCh23Simpson("ch23-simpson"); });
+</script>
+:::
+
+## 23.5 Observational identification
+
+In observational data, treatment is not assigned by the analyst. We need assumptions.
+
+::: {.definition-box}
+The standard identification assumptions for binary treatment are:
+
+1. **Consistency:** if $A=a$, then $Y=Y(a)$.
+2. **No interference / SUTVA:** one unit's outcome does not depend on another unit's treatment, and treatment versions are well-defined.
+3. **Exchangeability / unconfoundedness:**
+   $$
+   (Y(0),Y(1))\perp A\mid X.
+   $$
+4. **Positivity / overlap:**
+   $$
+   0<P(A=1\mid X=x)<1
+   $$
+   for covariate values $x$ with positive probability.
+:::
+
+Under these assumptions,
+$$
+\mathbb E[Y(a)]
+=
+\mathbb E_X\left[\mathbb E[Y\mid A=a,X]\right].
+$$
+Therefore
+$$
+\tau
+=
+\mathbb E_X\left[\mathbb E[Y\mid A=1,X]-\mathbb E[Y\mid A=0,X]\right].
+$$
+This is the **adjustment formula**.
+
+## 23.6 DAGs and the back-door criterion
+
+Directed acyclic graphs are useful for representing structural assumptions. A confounder $X$ causes both treatment $A$ and outcome $Y$:
+$$
+X\to A,
+\qquad
+X\to Y,
+\qquad
+A\to Y.
+$$
+The path
+$$
+A\leftarrow X\to Y
+$$
+is a back-door path from $A$ to $Y$. It creates association that is not caused by $A$.
+
+::: {.theory-box}
+**Back-door adjustment.**
+
+If $X$ blocks all back-door paths from $A$ to $Y$ and does not contain descendants of $A$, then
+$$
+P(Y\mid \operatorname{do}(A=a))
+=
+\sum_x P(Y\mid A=a,X=x)P(X=x)
+$$
+for discrete $X$, and
+$$
+P(Y\mid \operatorname{do}(A=a))
+=
+\int P(Y\mid A=a,X=x)p(x)\,dx
+$$
+for continuous $X$.
+:::
+
+A common mistake is to adjust for variables affected by treatment. Suppose
+$$
+A\to M\to Y.
+$$
+If $M$ is a mediator, adjusting for $M$ removes part of the causal effect of $A$. Another mistake is adjusting for a collider:
+$$
+A\to C\leftarrow U\to Y.
+$$
+Conditioning on $C$ can open a noncausal path between $A$ and $Y$.
+
+## 23.7 Regression adjustment
+
+A simple estimator is the outcome-regression estimator. Fit a model
+$$
+\hat m(a,x)\approx \mathbb E[Y\mid A=a,X=x].
+$$
+Then estimate
+$$
+\hat\tau_{\mathrm{reg}}
+=
+\frac{1}{n}\sum_{i=1}^n
+\left[\hat m(1,X_i)-\hat m(0,X_i)\right].
+$$
+
+If the outcome model is correctly specified and the identification assumptions hold, this estimator is consistent. But if the model is misspecified, it can be biased.
+
+Machine learning can help estimate $m(a,x)$ flexibly. However, causal estimation is not just prediction. The fitted model must be used to compare counterfactual predictions for the same covariate distribution.
+
+## 23.8 Propensity scores
+
+The **propensity score** is
+$$
+e(x)=P(A=1\mid X=x).
+$$
+It summarizes the probability of treatment given covariates.
+
+::: {.theory-box}
+**Balancing property.**
+
+If treatment is unconfounded given $X$, then it is also unconfounded given the propensity score:
+$$
+(Y(0),Y(1))\perp A\mid e(X).
+$$
+Moreover, among units with the same propensity score, covariates are balanced in expectation between treated and control groups.
+:::
+
+A common inverse-propensity weighting estimator for the ATE is
+$$
+\hat\tau_{\mathrm{IPW}}
+=
+\frac{1}{n}\sum_{i=1}^n
+\left(
+\frac{A_iY_i}{\hat e(X_i)}
+-
+\frac{(1-A_i)Y_i}{1-\hat e(X_i)}
+\right).
+$$
+
+If the propensity model is correct and positivity holds, IPW is consistent. But when $\hat e(X_i)$ is close to $0$ or $1$, weights become large and the estimator can have high variance.
+
+## 23.9 Doubly robust estimation
+
+Outcome regression can fail if $\hat m(a,x)$ is wrong. IPW can fail if $\hat e(x)$ is wrong. The augmented inverse-propensity weighted estimator combines both:
+$$
+\hat\tau_{\mathrm{AIPW}}
+=
+\frac{1}{n}\sum_{i=1}^n
+\left[
+\hat m(1,X_i)-\hat m(0,X_i)
++\frac{A_i(Y_i-\hat m(1,X_i))}{\hat e(X_i)}
+-\frac{(1-A_i)(Y_i-\hat m(0,X_i))}{1-\hat e(X_i)}
+\right].
+$$
+
+::: {.definition-box}
+**Double robustness.** The AIPW estimator is called doubly robust because it can remain consistent if either the outcome model is correct or the propensity model is correct, provided the usual causal assumptions hold and technical regularity conditions are satisfied.
+:::
+
+In modern causal machine learning, $\hat m$ and $\hat e$ may be estimated by flexible ML models. Cross-fitting is often used to reduce overfitting bias: split the data, train nuisance models on one fold, and evaluate scores on another fold.
+
+## 23.10 Interactive module: randomized experiments and randomization distributions
+
+This module simulates a randomized experiment. It compares the observed difference in means with a randomization distribution under the sharp null hypothesis of no treatment effect.
+
+::: {.interactive-card}
+<div id="ch23-randomization" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() { ML2.renderCh23Randomization("ch23-randomization"); });
+</script>
+:::
+
+## 23.11 A/B testing
+
+An A/B test is a randomized experiment comparing two versions of a product, algorithm, interface, message, or policy. Let $A=1$ denote version B and $A=0$ denote version A.
+
+For a continuous metric, the basic estimator is the difference in means:
+$$
+\hat\tau=\bar Y_B-\bar Y_A.
+$$
+For a binary metric, such as conversion, the group means are proportions:
+$$
+\hat p_B-\hat p_A.
+$$
+The standard error for a difference in proportions is approximately
+$$
+\widehat{\operatorname{se}}(\hat p_B-\hat p_A)
+=
+\sqrt{\frac{\hat p_B(1-\hat p_B)}{n_B}+\frac{\hat p_A(1-\hat p_A)}{n_A}}.
+$$
+
+A large-sample $z$ statistic is
+$$
+z=\frac{\hat p_B-\hat p_A}{\widehat{\operatorname{se}}}.
+$$
+
+## 23.12 Power and minimum detectable effect
+
+Suppose we test
+$$
+H_0:p_B-p_A=0
+\qquad\text{against}\qquad
+H_1:p_B-p_A=\delta.
+$$
+For equal group sizes $n$ and baseline rate $p$, an approximate sample size per group is
+$$
+n
+\approx
+\frac{2p(1-p)(z_{1-\alpha/2}+z_{1-\beta})^2}{\delta^2},
+$$
+where $1-\beta$ is the desired power.
+
+This formula shows the main design lesson:
+$$
+n\propto \frac{1}{\delta^2}.
+$$
+Detecting an effect half as large requires about four times as much data.
+
+::: {.warning}
+A statistically significant result can still be practically unimportant. A practically important lift can be statistically insignificant if the experiment is underpowered. Always report effect size, uncertainty, and decision relevance.
+:::
+
+## 23.13 Interactive module: A/B testing power and sample size
+
+Use the sliders to see how baseline conversion, minimum detectable effect, significance level, and desired power affect the approximate sample size per group.
+
+::: {.interactive-card}
+<div id="ch23-power" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() { ML2.renderCh23Power("ch23-power"); });
+</script>
+:::
+
+## 23.14 Multiple metrics and sequential looks
+
+Modern experiments rarely have one metric. They often include:
+
+- a primary metric, such as conversion or revenue;
+- guardrail metrics, such as latency, complaint rate, fairness, or churn;
+- diagnostic metrics, such as click-through rate at intermediate stages;
+- heterogeneous-effect metrics by user segment.
+
+If we test many hypotheses, the chance of at least one false positive increases. A simple Bonferroni correction uses a threshold
+$$
+\alpha_{\mathrm{per-test}}=\frac{\alpha}{m}
+$$
+for $m$ tests. More refined methods control the false discovery rate.
+
+Repeatedly checking an experiment and stopping when significance appears also inflates false positives unless the design uses valid sequential testing or alpha spending.
+
+## 23.15 Heterogeneous treatment effects
+
+The ATE may hide important variation. The CATE is
+$$
+\tau(x)=\mathbb E[Y(1)-Y(0)\mid X=x].
+$$
+In applications, $\tau(x)$ answers questions such as:
+
+- Which students benefit most from an intervention?
+- Which users are harmed by a model update?
+- Which patients respond to a treatment?
+- Which customers should receive an offer?
+
+One simple method is the **T-learner**:
+$$
+\hat m_1(x)\approx \mathbb E[Y\mid A=1,X=x],
+\qquad
+\hat m_0(x)\approx \mathbb E[Y\mid A=0,X=x],
+$$
+then
+$$
+\hat\tau(x)=\hat m_1(x)-\hat m_0(x).
+$$
+
+Other meta-learners include S-learners, X-learners, R-learners, causal forests, and orthogonal/double machine learning methods.
+
+## 23.16 ML evaluation as causal inference
+
+Machine learning evaluation is often causal even when it is not described that way.
+
+Consider deploying a new model. The causal question is not only:
+$$
+\text{Does the model predict well on a held-out dataset?}
+$$
+It is also:
+$$
+\text{What happens to users, decisions, and downstream outcomes if this model is deployed?}
+$$
+
+Offline accuracy estimates associational performance under the historical data distribution. Online experiments estimate intervention effects of changing the system.
+
+Examples:
+
+- Recommender system: does the new ranking increase long-run satisfaction or only short-run clicks?
+- Medical model: does decision support improve patient outcomes or create automation bias?
+- Education platform: does personalization improve learning, or does it change who engages?
+- Fraud model: does a stricter threshold reduce fraud without unfairly blocking legitimate users?
+
+## 23.17 Interactive module: causal ML workflow
+
+This module summarizes how prediction, randomized experiments, observational adjustment, and deployment evaluation fit together.
+
+::: {.interactive-card}
+<div id="ch23-workflow" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() { ML2.renderCh23Workflow("ch23-workflow"); });
+</script>
+:::
+
+## 23.18 Python example: randomized experiment
+
+```{python}
+#| label: ch23-randomized-experiment
+#| fig-cap: "A simulated randomized experiment with a known treatment effect."
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+n = 1000
+x = rng.normal(size=n)
+tau_true = 0.35
+
+a = rng.binomial(1, 0.5, size=n)
+y0 = 1.0 + 0.8 * x + rng.normal(scale=1.0, size=n)
+y1 = y0 + tau_true
+y = a * y1 + (1 - a) * y0
+
+df = pd.DataFrame({"x": x, "a": a, "y": y, "y0": y0, "y1": y1})
+
+ate_hat = df.loc[df.a == 1, "y"].mean() - df.loc[df.a == 0, "y"].mean()
+se_hat = np.sqrt(
+    df.loc[df.a == 1, "y"].var(ddof=1) / (df.a == 1).sum()
+    + df.loc[df.a == 0, "y"].var(ddof=1) / (df.a == 0).sum()
+)
+
+print(f"True ATE: {tau_true:.3f}")
+print(f"Estimated ATE: {ate_hat:.3f}")
+print(f"Approximate SE: {se_hat:.3f}")
+print(f"95% CI: ({ate_hat - 1.96 * se_hat:.3f}, {ate_hat + 1.96 * se_hat:.3f})")
+
+plt.figure(figsize=(7, 4))
+plt.hist(df.loc[df.a == 0, "y"], bins=30, alpha=0.55, label="control")
+plt.hist(df.loc[df.a == 1, "y"], bins=30, alpha=0.55, label="treatment")
+plt.axvline(df.loc[df.a == 0, "y"].mean(), linestyle="--")
+plt.axvline(df.loc[df.a == 1, "y"].mean(), linestyle="--")
+plt.xlabel("outcome")
+plt.ylabel("count")
+plt.title("Randomized experiment: outcome distributions")
+plt.legend()
+plt.show()
+```
+
+## 23.19 Python example: confounding and adjustment
+
+The next simulation shows why naive comparisons can be biased. Treatment depends on $X$, and $X$ also affects the outcome.
+
+```{python}
+#| label: ch23-confounding-adjustment
+#| fig-cap: "Confounding: naive difference versus regression adjustment."
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LogisticRegression, LinearRegression
+
+rng = np.random.default_rng(2026)
+n = 2500
+x = rng.normal(size=n)
+propensity = 1 / (1 + np.exp(-1.2 * x))
+a = rng.binomial(1, propensity)
+
+tau_true = 1.0
+y0 = 2.0 + 2.0 * x + rng.normal(scale=1.0, size=n)
+y1 = y0 + tau_true
+y = a * y1 + (1 - a) * y0
+
+df = pd.DataFrame({"x": x, "a": a, "y": y, "e_true": propensity})
+
+naive = df.loc[df.a == 1, "y"].mean() - df.loc[df.a == 0, "y"].mean()
+
+X_design = np.column_stack([df["a"], df["x"]])
+reg = LinearRegression().fit(X_design, df["y"])
+reg_adj = reg.coef_[0]
+
+m1 = LinearRegression().fit(df.loc[df.a == 1, ["x"]], df.loc[df.a == 1, "y"])
+m0 = LinearRegression().fit(df.loc[df.a == 0, ["x"]], df.loc[df.a == 0, "y"])
+outcome_adj = np.mean(m1.predict(df[["x"]]) - m0.predict(df[["x"]]))
+
+print(f"True ATE: {tau_true:.3f}")
+print(f"Naive treated-control difference: {naive:.3f}")
+print(f"Regression coefficient adjustment: {reg_adj:.3f}")
+print(f"G-computation outcome adjustment: {outcome_adj:.3f}")
+
+plt.figure(figsize=(7, 4))
+plt.scatter(df.loc[df.a == 0, "x"], df.loc[df.a == 0, "y"], s=8, alpha=0.35, label="control")
+plt.scatter(df.loc[df.a == 1, "x"], df.loc[df.a == 1, "y"], s=8, alpha=0.35, label="treated")
+plt.xlabel("confounder x")
+plt.ylabel("outcome y")
+plt.title("Treatment depends on x, and x affects y")
+plt.legend()
+plt.show()
+```
+
+## 23.20 Python example: IPW and AIPW
+
+```{python}
+#| label: ch23-ipw-aipw
+#| fig-cap: "Inverse-propensity weighting and augmented inverse-propensity weighting."
+import numpy as np
+from sklearn.linear_model import LogisticRegression, LinearRegression
+
+X = df[["x"]].to_numpy()
+A = df["a"].to_numpy()
+Y = df["y"].to_numpy()
+
+ps_model = LogisticRegression().fit(X, A)
+e_hat = ps_model.predict_proba(X)[:, 1]
+e_hat = np.clip(e_hat, 0.02, 0.98)
+
+ipw = np.mean(A * Y / e_hat - (1 - A) * Y / (1 - e_hat))
+
+m1 = LinearRegression().fit(X[A == 1], Y[A == 1])
+m0 = LinearRegression().fit(X[A == 0], Y[A == 0])
+mu1 = m1.predict(X)
+mu0 = m0.predict(X)
+
+aipw_scores = (
+    mu1 - mu0
+    + A * (Y - mu1) / e_hat
+    - (1 - A) * (Y - mu0) / (1 - e_hat)
+)
+aipw = np.mean(aipw_scores)
+
+print(f"True ATE: {tau_true:.3f}")
+print(f"IPW estimate: {ipw:.3f}")
+print(f"AIPW estimate: {aipw:.3f}")
+print(f"Largest IPW weight: {max(np.max(1/e_hat), np.max(1/(1-e_hat))):.2f}")
+```
+
+## 23.21 Python example: A/B test for conversion
+
+```{python}
+#| label: ch23-ab-test
+#| fig-cap: "A/B test for a binary conversion metric."
+import numpy as np
+from math import erf, sqrt
+
+rng = np.random.default_rng(99)
+n_A = 5000
+n_B = 5000
+p_A = 0.100
+p_B = 0.112
+
+conv_A = rng.binomial(1, p_A, size=n_A)
+conv_B = rng.binomial(1, p_B, size=n_B)
+
+phat_A = conv_A.mean()
+phat_B = conv_B.mean()
+lift = phat_B - phat_A
+se = np.sqrt(phat_A * (1 - phat_A) / n_A + phat_B * (1 - phat_B) / n_B)
+z = lift / se
+normal_cdf = lambda t: 0.5 * (1 + erf(t / sqrt(2)))
+p_value = 2 * (1 - normal_cdf(abs(z)))
+
+print(f"A conversion: {phat_A:.4f}")
+print(f"B conversion: {phat_B:.4f}")
+print(f"Estimated lift: {lift:.4f}")
+print(f"z statistic: {z:.3f}")
+print(f"two-sided p-value: {p_value:.4f}")
+print(f"95% CI: ({lift - 1.96 * se:.4f}, {lift + 1.96 * se:.4f})")
+```
+
+## 23.22 AI-assisted learning box
+
+::: {.ai-box}
+Use AI as a causal-assumption auditor, not as an oracle.
+
+Suggested prompts:
+
+1. **Potential outcomes.** "For the treatment and outcome below, define $Y(1)$, $Y(0)$, ATE, ATT, and CATE. What is the missing counterfactual for each unit?"
+2. **DAG audit.** "Given this DAG, list all back-door paths from $A$ to $Y$. Which variables should I adjust for? Which variables should I not adjust for?"
+3. **Simulation check.** "Generate Python code for a confounded observational study where the naive difference is biased. Then show an adjusted estimator."
+4. **Experiment design.** "For an A/B test with baseline conversion $p$ and desired minimum detectable effect $\delta$, derive the approximate sample size formula and implement it."
+5. **Failure mode.** "Give one example where a highly accurate predictive model gives the wrong causal conclusion. Explain the confounder."
+
+Always verify generated causal claims by explicitly checking the estimand, assumptions, and identification formula.
+:::
+
+## 23.23 Exercises
+
+1. **Potential outcomes.** For a binary treatment, write the observed outcome $Y_i$ in terms of $A_i$, $Y_i(1)$, and $Y_i(0)$. Explain why $\tau_i=Y_i(1)-Y_i(0)$ is not directly observed.
+2. **Randomization.** Prove that the difference in means is unbiased for the ATE under complete randomization.
+3. **Back-door paths.** For the DAG $X\to A$, $X\to Y$, $A\to Y$, write the back-door adjustment formula.
+4. **Bad controls.** Explain why adjusting for a mediator can change the estimand.
+5. **Propensity scores.** Derive the IPW estimator from the identity $\mathbb E[A Y/e(X)]=\mathbb E[Y(1)]$.
+6. **Overlap.** Construct an example where positivity fails. Explain why no estimator can recover the ATE without extrapolation.
+7. **A/B testing.** Derive the standard error of a difference in proportions.
+8. **Power.** If the minimum detectable effect is cut in half, approximately how does the required sample size change?
+9. **Heterogeneity.** Simulate data where the ATE is zero but the CATE is nonzero for two subgroups.
+10. **ML evaluation.** Describe an ML deployment where offline accuracy and online causal impact could disagree.
+
+## 23.24 Mini project prompt
+
+Choose one of the following:
+
+1. **A/B testing project.** Simulate or analyze an experiment with a primary metric and one guardrail metric. Report effect size, confidence interval, $p$-value, power, and decision recommendation.
+2. **Observational causal study.** Simulate confounded treatment assignment. Compare naive difference, regression adjustment, IPW, and AIPW. Diagnose overlap and estimator variance.
+3. **Causal ML project.** Estimate heterogeneous treatment effects using a T-learner or S-learner. Visualize $\hat\tau(x)$ and explain which subgroup benefits most.
+4. **DAG project.** Build a DAG for a real decision problem. Identify confounders, mediators, colliders, and a valid adjustment set. Explain which variables should not be controlled for.
+
+Your report should include: estimand, assumptions, identification formula, estimator, uncertainty, diagnostics, and limitations.
+
+## 23.25 Chapter summary
+
+Causal inference changes the question from prediction to intervention. The central object is a contrast between potential outcomes, such as $\mathbb E[Y(1)-Y(0)]$. Randomized experiments identify causal effects by design. Observational studies require assumptions, especially exchangeability and positivity. A/B testing is the experimental version of causal inference in modern ML systems. Machine learning can improve nuisance estimation and heterogeneous-effect modeling, but it cannot replace causal design, identification, and assumption checking.

@@ -1,0 +1,742 @@
+---
+title: "Chapter 20. Topological Data Analysis for Machine Learning"
+---
+
+::: {.hero-box}
+**Part:** Topological, Geometric, and Modern AI Extensions  
+**Chapter goal:** Topological data analysis turns point clouds, graphs, images, and model representations into shape-based summaries. This chapter develops simplicial complexes, homology, Betti numbers, persistent homology, persistence diagrams, Mapper, and machine-learning features built from topology.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain the TDA pipeline: data $\to$ space $\to$ topological invariants $\to$ machine-learning features.
+2. Build Vietoris--Rips complexes from pairwise distances.
+3. Define chain groups, boundary maps, cycles, boundaries, homology groups, and Betti numbers.
+4. Compute basic Betti numbers for simple examples such as point sets, graphs, circles, disks, tori, and filled triangles.
+5. Explain filtrations and persistent homology.
+6. Interpret barcodes and persistence diagrams.
+7. Compute $0$-dimensional persistence from a union-find algorithm.
+8. Use persistent features in ordinary machine-learning workflows.
+9. Explain Mapper as a cover-and-cluster method for exploratory data analysis.
+10. Distinguish robust topological signal from noise and sampling artifacts.
+11. Implement small TDA examples in Python without treating specialized software as a black box.
+12. Use AI tools to check boundary-map computations, design experiments, and critique interpretations.
+
+::: {.note}
+Your lecture notes introduce topological data analysis as an approach that fits topological spaces to data, computes topological invariants, applies ML to those invariants, and then infers properties of the data. They also list homology, Betti numbers, persistent homology, Mapper, and applications as the main structure of the topic. This chapter turns that outline into a computational ML module.
+:::
+
+## 20.1 Why topology in machine learning?
+
+Many machine-learning methods represent data by coordinates. Linear models, kernels, neural networks, PCA, and Gaussian processes all rely on functions of coordinates or distances. Topology asks a different question:
+
+> Which qualitative shape features remain visible when the data are bent, stretched, sampled unevenly, or observed with noise?
+
+Examples of topological features include:
+
+- connected components;
+- loops or cycles;
+- voids or cavities;
+- branching structure;
+- circular or toroidal organization;
+- holes in image or graph data;
+- global shape of latent representations.
+
+TDA is useful when the important structure is more global than local pairwise distance. A point cloud sampled from a circle, for example, may not be linearly separable or well represented by one coordinate, but it has a robust one-dimensional hole.
+
+A useful pipeline is
+$$
+\text{data}\ \longrightarrow\ \text{topological space}\ \longrightarrow\ \text{invariants}\ \longrightarrow\ \text{ML features}.
+$$
+The first arrow is not automatic. We must decide how to build a space from data. The most common route is to build a filtered family of simplicial complexes.
+
+## 20.2 From point clouds to simplicial complexes
+
+Suppose the observed data are a point cloud
+$$
+X=\{x_1,\ldots,x_n\}\subset \mathbb R^d
+$$
+or, more generally, a finite metric space with distances
+$$
+d_{ij}=d(x_i,x_j).
+$$
+The data points alone are just a discrete set. A discrete set has only connected components and no loops. To recover shape, we thicken the points.
+
+### Simplices
+
+A $k$-simplex is the convex hull of $k+1$ affinely independent points.
+
+| dimension | simplex | informal name |
+|---:|---|---|
+| $0$ | $[v_0]$ | vertex |
+| $1$ | $[v_0,v_1]$ | edge |
+| $2$ | $[v_0,v_1,v_2]$ | filled triangle |
+| $3$ | $[v_0,v_1,v_2,v_3]$ | filled tetrahedron |
+
+A **simplicial complex** $K$ is a collection of simplices such that every face of every simplex in $K$ is also in $K$.
+
+For example, if a filled triangle $[v_0,v_1,v_2]$ is in $K$, then all three edges and all three vertices must also be in $K$.
+
+### Vietoris--Rips complex
+
+Given a threshold $\epsilon\ge 0$, the Vietoris--Rips complex is
+$$
+\operatorname{VR}_\epsilon(X)
+=
+\{\sigma\subseteq X: d(x_i,x_j)\le \epsilon\ \text{for all }x_i,x_j\in \sigma\}.
+$$
+In words: a set of vertices forms a simplex if all pairwise distances inside the set are at most $\epsilon$.
+
+This construction is popular because it only requires pairwise distances. It does not require coordinates.
+
+:::: {.interactive-card}
+### Interactive 20.1: Vietoris--Rips graph filtration
+
+The slider changes the distance threshold $\epsilon$. Edges appear when pairs of points are close enough. The displayed $\beta_0$ is the number of graph connected components. The displayed $\beta_1^{\mathrm{graph}}=E-V+\beta_0$ is the cycle rank of the one-skeleton graph; in the full Vietoris--Rips complex, filled triangles may kill some of these graph cycles.
+
+<div class="ml2-control-panel">
+  <label>Threshold $\epsilon$: <span id="ch20-rips-eps-value">0.55</span></label>
+  <input id="ch20-rips-eps" type="range" min="0.10" max="1.60" step="0.02" value="0.55">
+  <label>Noise: <span id="ch20-rips-noise-value">0.06</span></label>
+  <input id="ch20-rips-noise" type="range" min="0.00" max="0.20" step="0.01" value="0.06">
+</div>
+<div id="ch20-rips-plot" class="plotly-demo"></div>
+<div id="ch20-rips-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh20RipsFiltration({
+    plotId: "ch20-rips-plot",
+    epsId: "ch20-rips-eps",
+    epsValueId: "ch20-rips-eps-value",
+    noiseId: "ch20-rips-noise",
+    noiseValueId: "ch20-rips-noise-value",
+    summaryId: "ch20-rips-summary"
+  });
+});
+</script>
+::::
+
+This figure illustrates why a single threshold can be misleading. If $\epsilon$ is too small, the sample is disconnected. If $\epsilon$ is too large, distant parts of the shape become connected by shortcuts. Persistent homology solves this problem by studying all thresholds at once.
+
+## 20.3 Chain groups and boundary maps
+
+Let $K$ be a finite simplicial complex. For a field $\mathbb F$, usually $\mathbb F_2$, the $k$-th chain group is the vector space
+$$
+C_k(K;\mathbb F)
+=
+\left\{\sum_j a_j\sigma_j: a_j\in\mathbb F,\ \sigma_j\text{ is a }k\text{-simplex}\right\}.
+$$
+A $k$-chain is a formal linear combination of $k$-simplices.
+
+The boundary map
+$$
+\partial_k:C_k(K)\to C_{k-1}(K)
+$$
+sends each simplex to the alternating sum of its faces:
+$$
+\partial_k[v_0,\ldots,v_k]
+=
+\sum_{i=0}^k(-1)^i[v_0,\ldots,\widehat v_i,\ldots,v_k].
+$$
+Over $\mathbb F_2$, signs do not matter, so
+$$
+\partial_2[v_0,v_1,v_2]=[v_1,v_2]+[v_0,v_2]+[v_0,v_1].
+$$
+The fundamental identity is
+$$
+\partial_{k-1}\circ\partial_k=0.
+$$
+The boundary of a boundary is zero.
+
+### Cycles and boundaries
+
+A $k$-cycle is a $k$-chain with zero boundary:
+$$
+Z_k(K)=\ker(\partial_k).
+$$
+A $k$-boundary is a $k$-chain that is the boundary of a $(k+1)$-chain:
+$$
+B_k(K)=\operatorname{im}(\partial_{k+1}).
+$$
+Since $\partial\circ\partial=0$, every boundary is a cycle:
+$$
+B_k(K)\subseteq Z_k(K).
+$$
+The $k$-th homology group is
+$$
+H_k(K)=Z_k(K)/B_k(K).
+$$
+It records cycles that are not merely boundaries of higher-dimensional filled objects.
+
+::: {.theory-box}
+**Interpretation.**
+
+- $H_0$ measures connected components.
+- $H_1$ measures independent loops.
+- $H_2$ measures enclosed voids.
+
+The Betti number
+$$
+\beta_k=\dim H_k(K)
+$$
+counts the number of independent $k$-dimensional holes.
+:::
+
+## 20.4 Betti numbers and Euler characteristic
+
+For a finite simplicial complex, the Euler characteristic is
+$$
+\chi(K)=\sum_{k\ge0}(-1)^k f_k,
+$$
+where $f_k$ is the number of $k$-simplices. Homology gives an invariant expression:
+$$
+\chi(K)=\sum_{k\ge0}(-1)^k\beta_k.
+$$
+For simple spaces:
+
+| space | $\beta_0$ | $\beta_1$ | $\beta_2$ | $\chi$ |
+|---|---:|---:|---:|---:|
+| one point | 1 | 0 | 0 | 1 |
+| two disconnected points | 2 | 0 | 0 | 2 |
+| circle $S^1$ | 1 | 1 | 0 | 0 |
+| disk $D^2$ | 1 | 0 | 0 | 1 |
+| sphere $S^2$ | 1 | 0 | 1 | 2 |
+| torus $T^2$ | 1 | 2 | 1 | 0 |
+
+The difference between a loop and a filled loop is crucial. A square made of four edges has one $1$-dimensional hole. If we fill the square with two triangles, that hole disappears.
+
+:::: {.interactive-card}
+### Interactive 20.2: exact homology of four points on a square
+
+This example is small enough to compute exactly. Four vertices form a square. At threshold $t<1$, there are four components. At $1\le t<\sqrt 2$, the four side edges form a loop, so $\beta_0=1$ and $\beta_1=1$. At $t\ge \sqrt 2$, the diagonals appear and the Vietoris--Rips complex becomes a filled simplex, so the loop is killed and $\beta_1=0$.
+
+<div class="ml2-control-panel">
+  <label>Threshold $t$: <span id="ch20-square-t-value">1.00</span></label>
+  <input id="ch20-square-t" type="range" min="0.20" max="1.70" step="0.01" value="1.00">
+</div>
+<div id="ch20-square-plot" class="plotly-demo"></div>
+<div id="ch20-square-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh20SquareHomology({
+    plotId: "ch20-square-plot",
+    thresholdId: "ch20-square-t",
+    thresholdValueId: "ch20-square-t-value",
+    summaryId: "ch20-square-summary"
+  });
+});
+</script>
+::::
+
+This is a good example for debugging intuition. The one-skeleton graph has cycles once the square edges appear. But homology of the full simplicial complex changes again when two-simplices fill the loop.
+
+## 20.5 Filtrations
+
+Instead of choosing one threshold, persistent homology studies a nested sequence:
+$$
+K_{\epsilon_1}\subseteq K_{\epsilon_2}\subseteq\cdots\subseteq K_{\epsilon_m},
+\qquad
+\epsilon_1\le \epsilon_2\le\cdots\le\epsilon_m.
+$$
+Such a nested sequence is called a **filtration**.
+
+For Vietoris--Rips complexes,
+$$
+\operatorname{VR}_{\epsilon}(X)\subseteq \operatorname{VR}_{\epsilon'}(X)
+\qquad\text{whenever}\qquad
+\epsilon\le \epsilon'.
+$$
+As $\epsilon$ increases:
+
+- components are born at individual data points;
+- components merge;
+- loops may be born;
+- loops may be filled;
+- higher-dimensional voids may appear and disappear.
+
+A topological feature has a **birth time** $b$ and a **death time** $d$. Its persistence is
+$$
+d-b.
+$$
+Long bars are often interpreted as robust features. Short bars are often interpreted as noise, but this depends on the data-generating process and sampling scale.
+
+## 20.6 Persistent homology
+
+Persistent homology tracks homology classes through a filtration. For each $k$, the filtration induces maps
+$$
+H_k(K_{\epsilon_i})\to H_k(K_{\epsilon_j}),
+\qquad i\le j.
+$$
+A feature born at $\epsilon_i$ persists until it becomes trivial or merges at some later $\epsilon_j$.
+
+The output can be shown as a barcode:
+$$
+[b_1,d_1),\ [b_2,d_2),\ldots
+$$
+or as a persistence diagram containing points
+$$
+(b_i,d_i)\in\mathbb R^2.
+$$
+The diagonal $b=d$ represents zero persistence. Points far from the diagonal are persistent.
+
+### Exact $H_0$ persistence by union-find
+
+For Vietoris--Rips persistent homology in dimension $0$, the computation is simple. Every point starts as its own connected component at birth time $0$. Sort all pairwise distances. When an edge connects two previously disconnected components, one component dies at that distance. This is exactly Kruskal's algorithm for the minimum spanning tree.
+
+:::: {.interactive-card}
+### Interactive 20.3: $H_0$ barcode from union-find
+
+The barcode below is computed from pairwise distances using the union-find algorithm. Each bar begins at $0$. Finite bars die when two components merge. One final connected component persists forever.
+
+<div class="ml2-control-panel">
+  <label>Threshold line $\epsilon$: <span id="ch20-barcode-eps-value">0.40</span></label>
+  <input id="ch20-barcode-eps" type="range" min="0.00" max="2.50" step="0.02" value="0.40">
+  <label>Dataset:</label>
+  <select id="ch20-barcode-dataset">
+    <option value="clusters">two clusters</option>
+    <option value="circle">noisy circle</option>
+  </select>
+</div>
+<div id="ch20-barcode-plot" class="plotly-demo"></div>
+<div id="ch20-barcode-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh20Barcode({
+    plotId: "ch20-barcode-plot",
+    epsId: "ch20-barcode-eps",
+    epsValueId: "ch20-barcode-eps-value",
+    datasetId: "ch20-barcode-dataset",
+    summaryId: "ch20-barcode-summary"
+  });
+});
+</script>
+::::
+
+The $H_0$ barcode is already useful. It tells us about cluster merging across scales. However, many of the most distinctive TDA signals occur in $H_1$ and higher dimensions, where loops and voids appear.
+
+## 20.7 Persistence diagrams as machine-learning objects
+
+A persistence diagram is a multiset
+$$
+D_k=\{(b_i,d_i)\}_{i\in I}.
+$$
+It is not immediately a vector in $\mathbb R^p$. To use diagrams in standard ML models, we often vectorize them.
+
+Common vectorizations include:
+
+1. **Summary statistics:** number of bars, maximum persistence, total persistence, average death time.
+2. **Persistence landscapes:** functions built from triangular tents over intervals.
+3. **Persistence images:** smooth weighted images over the birth-persistence plane.
+4. **Kernel methods on diagrams:** define a positive definite kernel between diagrams.
+5. **Neural layers:** differentiable topological summaries used inside deep-learning models.
+
+A simple summary vector is
+$$
+\Phi(D)=
+\left(
+|D|,
+\max_i(d_i-b_i),
+\sum_i(d_i-b_i),
+\sum_i(d_i-b_i)^2
+\right).
+$$
+This is crude but often a good starting point.
+
+::: {.callout-warning}
+Persistence diagrams are stable under certain perturbations of the input function or metric space, but stability does not mean every point in the diagram is scientifically meaningful. TDA features still require domain knowledge, null models, and sensitivity analysis.
+:::
+
+## 20.8 Python example: point clouds and Vietoris--Rips graphs
+
+The next code block builds a noisy circle and displays a Vietoris--Rips one-skeleton at a chosen threshold.
+
+```{python}
+#| label: ch20-vr-graph
+#| fig-cap: "A Vietoris--Rips graph on a noisy circle."
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.spatial.distance import pdist, squareform
+
+rng = np.random.default_rng(7339)
+n = 80
+theta = np.linspace(0, 2*np.pi, n, endpoint=False)
+X = np.column_stack([np.cos(theta), np.sin(theta)])
+X = X + 0.06 * rng.normal(size=X.shape)
+
+D = squareform(pdist(X))
+eps = 0.32
+edges = np.argwhere(np.triu(D <= eps, k=1))
+
+plt.figure(figsize=(5.5, 5.5))
+for i, j in edges:
+    plt.plot([X[i, 0], X[j, 0]], [X[i, 1], X[j, 1]], linewidth=0.6, alpha=0.45)
+plt.scatter(X[:, 0], X[:, 1], s=22)
+plt.gca().set_aspect("equal")
+plt.title(f"Vietoris--Rips graph, epsilon = {eps}")
+plt.xlabel("x1")
+plt.ylabel("x2")
+plt.show()
+```
+
+This picture is only the one-skeleton. The full Vietoris--Rips complex also includes filled triangles, tetrahedra, and higher cliques.
+
+## 20.9 Python example: $H_0$ persistence from scratch
+
+The following implementation computes $0$-dimensional persistence using a union-find data structure.
+
+```{python}
+#| label: ch20-h0-union-find
+import numpy as np
+from scipy.spatial.distance import pdist, squareform
+
+class UnionFind:
+    def __init__(self, n):
+        self.parent = list(range(n))
+        self.size = [1] * n
+
+    def find(self, a):
+        while self.parent[a] != a:
+            self.parent[a] = self.parent[self.parent[a]]
+            a = self.parent[a]
+        return a
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+        if self.size[ra] < self.size[rb]:
+            ra, rb = rb, ra
+        self.parent[rb] = ra
+        self.size[ra] += self.size[rb]
+        return True
+
+def h0_persistence(points):
+    n = len(points)
+    D = squareform(pdist(points))
+    candidate_edges = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            candidate_edges.append((D[i, j], i, j))
+    candidate_edges.sort()
+
+    uf = UnionFind(n)
+    deaths = []
+    for dist, i, j in candidate_edges:
+        if uf.union(i, j):
+            deaths.append(dist)
+        if len(deaths) == n - 1:
+            break
+    return np.array(deaths)
+
+deaths = h0_persistence(X)
+print("Number of finite H0 bars:", len(deaths))
+print("First 10 death times:", np.round(deaths[:10], 3))
+print("Largest finite death time:", round(float(deaths.max()), 3))
+```
+
+The finite $H_0$ bars are exactly the edge lengths selected by Kruskal's algorithm. The longest finite $H_0$ bar is the scale at which the final two components merge.
+
+```{python}
+#| label: ch20-h0-barcode-plot
+#| fig-cap: "A zero-dimensional barcode computed by union-find."
+order = np.argsort(deaths)
+plt.figure(figsize=(7, 4))
+for row, death in enumerate(deaths[order]):
+    plt.hlines(row, 0, death, linewidth=1.2)
+plt.hlines(len(deaths), 0, deaths.max() * 1.15, linestyles="dashed", linewidth=1.2)
+plt.xlabel("epsilon")
+plt.ylabel("component bar")
+plt.title("H0 persistence barcode")
+plt.show()
+```
+
+## 20.10 Optional Python example: using `ripser`
+
+Specialized libraries compute persistent homology beyond $H_0$. The following code is optional and will run when `ripser` and `persim` are installed.
+
+```{python}
+#| label: ch20-ripser-optional
+#| fig-cap: "Persistence diagrams computed with ripser, if available."
+try:
+    from ripser import ripser
+    from persim import plot_diagrams
+
+    result = ripser(X, maxdim=1)
+    diagrams = result["dgms"]
+    plot_diagrams(diagrams, show=True)
+except Exception as e:
+    print("Optional ripser example skipped:", type(e).__name__, str(e)[:120])
+```
+
+For a clean circle sample, we expect one relatively long $H_1$ bar corresponding to the circular hole. Noise produces short additional features.
+
+## 20.11 Mapper
+
+Persistent homology summarizes holes across scales. Mapper gives a graph-like summary of the shape of data. It is especially useful for exploratory analysis.
+
+The basic Mapper algorithm is:
+
+1. Choose a filter function
+   $$
+   f:X\to\mathbb R^m.
+   $$
+   Common choices include one coordinate, density, eccentricity, PCA coordinates, model residuals, or prediction scores.
+2. Cover the image $f(X)$ by overlapping sets $U_1,\ldots,U_L$.
+3. Pull back each set to the data:
+   $$
+   f^{-1}(U_\ell)=\{x_i:f(x_i)\in U_\ell\}.
+   $$
+4. Cluster each pullback set.
+5. Make one graph node for each cluster.
+6. Connect two nodes if the corresponding clusters share at least one data point.
+
+:::: {.interactive-card}
+### Interactive 20.4: Mapper-style cover and cluster graph
+
+The left panel shows a two-dimensional data set colored by the filter $f(x)=x_1$. The cover consists of overlapping intervals on the filter axis. The right panel shows a Mapper-style graph. Increasing the number of intervals gives more local detail; increasing overlap creates more shared points and therefore more graph edges.
+
+<div class="ml2-control-panel">
+  <label>Number of cover intervals: <span id="ch20-mapper-intervals-value">7</span></label>
+  <input id="ch20-mapper-intervals" type="range" min="4" max="12" step="1" value="7">
+  <label>Overlap: <span id="ch20-mapper-overlap-value">35%</span></label>
+  <input id="ch20-mapper-overlap" type="range" min="10" max="70" step="5" value="35">
+</div>
+<div id="ch20-mapper-plot" class="plotly-demo"></div>
+<div id="ch20-mapper-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh20Mapper({
+    plotId: "ch20-mapper-plot",
+    intervalsId: "ch20-mapper-intervals",
+    intervalsValueId: "ch20-mapper-intervals-value",
+    overlapId: "ch20-mapper-overlap",
+    overlapValueId: "ch20-mapper-overlap-value",
+    summaryId: "ch20-mapper-summary"
+  });
+});
+</script>
+::::
+
+Mapper is not one algorithm but a family of choices. Different filters, covers, clustering methods, and metrics can produce different graphs. This flexibility is useful, but it also means that Mapper requires sensitivity checks.
+
+## 20.12 Python example: a small Mapper implementation
+
+This example implements a minimal Mapper-style construction with a one-dimensional filter and connected-component clustering inside each interval.
+
+```{python}
+#| label: ch20-mapper-python
+#| fig-cap: "A small Mapper-style graph from a noisy branching data set."
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.spatial.distance import pdist, squareform
+
+rng = np.random.default_rng(20)
+# Three noisy branches meeting near the origin.
+branches = []
+angles = [np.pi/2, 7*np.pi/6, -np.pi/6]
+for a in angles:
+    r = np.linspace(0.05, 1.0, 35)
+    pts = np.column_stack([r*np.cos(a), r*np.sin(a)])
+    pts += 0.035 * rng.normal(size=pts.shape)
+    branches.append(pts)
+Y = np.vstack(branches)
+filter_values = Y[:, 0]
+
+m = 7
+overlap = 0.35
+fmin, fmax = filter_values.min(), filter_values.max()
+width = (fmax - fmin) / (m - (m - 1) * overlap)
+step = width * (1 - overlap)
+intervals = [(fmin + i * step, fmin + i * step + width) for i in range(m)]
+
+cluster_radius = 0.16
+nodes = []
+point_to_nodes = {i: [] for i in range(len(Y))}
+
+for ell, (a, b) in enumerate(intervals):
+    idx = np.where((filter_values >= a) & (filter_values <= b))[0]
+    if len(idx) == 0:
+        continue
+    Dloc = squareform(pdist(Y[idx])) if len(idx) > 1 else np.zeros((1, 1))
+    seen = set()
+    for local_start in range(len(idx)):
+        if local_start in seen:
+            continue
+        stack = [local_start]
+        comp = []
+        seen.add(local_start)
+        while stack:
+            u = stack.pop()
+            comp.append(idx[u])
+            neighbors = np.where(Dloc[u] <= cluster_radius)[0]
+            for v in neighbors:
+                if v not in seen:
+                    seen.add(v)
+                    stack.append(v)
+        node_id = len(nodes)
+        nodes.append({"interval": ell, "points": comp, "center": Y[comp].mean(axis=0)})
+        for p in comp:
+            point_to_nodes[p].append(node_id)
+
+edges = set()
+for p, incident_nodes in point_to_nodes.items():
+    for i in range(len(incident_nodes)):
+        for j in range(i + 1, len(incident_nodes)):
+            edges.add(tuple(sorted((incident_nodes[i], incident_nodes[j]))))
+
+plt.figure(figsize=(10, 4))
+plt.subplot(1, 2, 1)
+plt.scatter(Y[:, 0], Y[:, 1], c=filter_values, s=25)
+plt.title("Data colored by filter")
+plt.axis("equal")
+
+plt.subplot(1, 2, 2)
+centers = np.array([node["center"] for node in nodes])
+for i, j in edges:
+    plt.plot([centers[i, 0], centers[j, 0]], [centers[i, 1], centers[j, 1]], linewidth=1.0)
+plt.scatter(centers[:, 0], centers[:, 1], s=[20 + 5*len(node["points"]) for node in nodes])
+plt.title("Mapper-style graph")
+plt.axis("equal")
+plt.show()
+
+print(f"Mapper nodes: {len(nodes)}, edges: {len(edges)}")
+```
+
+## 20.13 TDA features in a supervised ML pipeline
+
+Suppose each training example is itself a point cloud, graph, image, or trajectory. A TDA-based supervised pipeline might be:
+
+1. For each example $X_i$, compute a persistence diagram $D_i$.
+2. Vectorize $D_i$ into features $\Phi(D_i)\in\mathbb R^p$.
+3. Combine with ordinary features:
+   $$
+   z_i=[x_i,\Phi(D_i)].
+   $$
+4. Fit a model:
+   $$
+   \hat y_i = f_\theta(z_i).
+   $$
+5. Compare against baselines without topology.
+
+The right scientific question is not whether topology looks interesting. It is whether topological information improves prediction, explanation, robustness, or discovery relative to strong baselines.
+
+```{python}
+#| label: ch20-tda-feature-simulation
+#| fig-cap: "Simple TDA-inspired features separate noisy circles from noisy blobs."
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import cross_val_score
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
+
+def sample_circle(rng, n=60):
+    theta = rng.uniform(0, 2*np.pi, n)
+    pts = np.column_stack([np.cos(theta), np.sin(theta)])
+    return pts + 0.09 * rng.normal(size=(n, 2))
+
+def sample_blob(rng, n=60):
+    return 0.55 * rng.normal(size=(n, 2))
+
+def h0_features(points):
+    deaths = h0_persistence(points)
+    pers = deaths  # H0 bars are [0, death]
+    return np.array([
+        pers.max(),
+        pers.mean(),
+        pers.std(),
+        np.quantile(pers, 0.90),
+        np.sum(pers > np.quantile(pers, 0.75))
+    ])
+
+rng = np.random.default_rng(2020)
+features = []
+labels = []
+for _ in range(80):
+    features.append(h0_features(sample_circle(rng)))
+    labels.append(1)
+    features.append(h0_features(sample_blob(rng)))
+    labels.append(0)
+
+features = np.vstack(features)
+labels = np.array(labels)
+model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
+scores = cross_val_score(model, features, labels, cv=5)
+print("5-fold accuracy:", np.round(scores, 3))
+print("Mean accuracy:", round(float(scores.mean()), 3))
+```
+
+This is only a toy example. In a serious project, use a separate test set, compare non-topological baselines, and report uncertainty.
+
+## 20.14 AI-assisted learning box
+
+Use AI as a mathematical and computational assistant, not as a substitute for verification.
+
+::: {.ai-box}
+**Prompt 1: boundary maps.**
+
+"For the simplicial complex consisting of vertices $0,1,2,3$ and edges $(0,1),(1,2),(2,3),(3,0)$, write the boundary matrix $\partial_1$ over $\mathbb F_2$ and compute $\beta_0$ and $\beta_1$. Show the rank-nullity calculation."
+:::
+
+::: {.ai-box}
+**Prompt 2: filled versus unfilled loops.**
+
+"Explain why a triangle boundary has one graph cycle but zero first homology after the filled 2-simplex is added. Use the definitions $H_1=\ker \partial_1/\operatorname{im}\partial_2$."
+:::
+
+::: {.ai-box}
+**Prompt 3: persistence debugging.**
+
+"I computed a persistence diagram from a point cloud and see many short $H_1$ bars. Give a checklist for deciding whether they are noise, undersampling, or meaningful small-scale geometry."
+:::
+
+::: {.ai-box}
+**Prompt 4: project design.**
+
+"Design an experiment to test whether persistent homology features improve classification beyond PCA and kernel methods. Include baselines, cross-validation, ablation, and visualization."
+:::
+
+## 20.15 Common pitfalls
+
+1. **Confusing graph cycles with homology.** A graph cycle may disappear after adding filled triangles.
+2. **Using one threshold only.** Persistent homology studies all thresholds and records feature lifetimes.
+3. **Ignoring scale.** Different normalizations of the same data can produce different diagrams.
+4. **Overinterpreting short bars.** Short bars may reflect noise, sampling density, or numerical artifacts.
+5. **Not using baselines.** TDA features should be compared against ordinary geometric, spectral, and statistical features.
+6. **Treating Mapper as unique.** Mapper depends on filter, cover, overlap, clustering, and metric choices.
+7. **Forgetting the data type.** Point clouds, graphs, images, and time-indexed observations require different constructions.
+
+## 20.16 Exercises
+
+1. Compute $\beta_0$ and $\beta_1$ for a graph shaped like a figure eight.
+2. Let $K$ be the boundary of a triangle. Write $C_0,C_1,\partial_1$ over $\mathbb F_2$ and compute $H_0,H_1$.
+3. Add the filled triangle to the previous exercise. Compute the new $H_1$.
+4. Show that for a connected graph with $V$ vertices and $E$ edges, the graph cycle rank is $E-V+1$.
+5. Prove that the finite $H_0$ persistence death times for a finite metric space are the edge lengths of a minimum spanning tree.
+6. Generate noisy samples from a circle and a disk. Compare their $H_0$ summaries and, if `ripser` is available, their $H_1$ diagrams.
+7. Build a Mapper graph using PCA1 as the filter function. Compare it with one using density as the filter.
+8. Design a supervised-learning experiment where each observation is a point cloud and the label depends on the presence or absence of a loop.
+9. Explain why persistence diagrams are multisets rather than ordinary vectors.
+10. Compare TDA with kernel PCA and ISOMAP: what geometry is each method trying to preserve?
+
+## 20.17 Mini-project
+
+Choose one of the following.
+
+**Project A: noisy circles versus noisy blobs.** Generate many point clouds from two classes: one with a circular hole and one without. Compute persistence summaries and compare logistic regression, random forest, PCA features, and TDA features.
+
+**Project B: Mapper for model diagnostics.** Fit a model to a dataset. Use prediction score, residual size, or uncertainty as a Mapper filter. Interpret the graph in terms of model failure modes.
+
+**Project C: topology of learned representations.** Train or load a representation model. Compute TDA summaries of embeddings by class. Ask whether classes differ by connectedness, loops, or branch structure.
+
+**Project D: stability experiment.** Start from a clean point cloud with known topology. Add increasing noise. Track how barcodes and diagrams change.
+
+## 20.18 Chapter summary
+
+Topological data analysis converts geometric data into qualitative shape information. Simplicial complexes provide a combinatorial bridge from point clouds to topology. Homology measures connected components, loops, and voids through the quotient
+$$
+H_k(K)=\ker(\partial_k)/\operatorname{im}(\partial_{k+1}).
+$$
+Persistent homology studies these invariants across a filtration and represents feature lifetimes as barcodes or persistence diagrams. Mapper provides a complementary graph summary built from filter functions, overlapping covers, and clustering.
+
+For machine learning, TDA is most useful when topological summaries are treated as features or exploratory summaries and compared carefully with strong baselines. The best TDA projects combine geometry, computation, domain knowledge, and rigorous model evaluation.

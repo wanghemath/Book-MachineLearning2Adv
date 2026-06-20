@@ -1,0 +1,1136 @@
+---
+title: "Chapter 18. Probabilistic PCA, Factor Analysis, and ICA"
+---
+
+::: {.hero-box}
+**Part:** Latent Variables, Dimension Reduction, and Representation Learning  
+**Chapter goal:** Linear dimension-reduction methods can be interpreted as probabilistic latent-variable models. This chapter develops probabilistic PCA, factor analysis, and independent component analysis as three related ways to explain high-dimensional observations using lower-dimensional hidden variables.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain the latent-variable modeling template $x = \mu + Wz + \varepsilon$.
+2. Distinguish deterministic PCA from probabilistic PCA.
+3. Derive the marginal distribution of a PPCA observation.
+4. Compute posterior latent coordinates $p(z\mid x)$ under PPCA.
+5. Understand how maximum likelihood PPCA recovers the principal subspace.
+6. Derive and implement an EM algorithm for PPCA.
+7. Compare PPCA with factor analysis and explain the role of diagonal uniqueness noise.
+8. Interpret factor loadings, communalities, and uniquenesses.
+9. Explain why ICA uses non-Gaussianity rather than variance to identify components.
+10. Use FastICA-style fixed-point ideas to separate mixed signals.
+11. Evaluate latent-variable models by reconstruction, likelihood, interpretability, and downstream performance.
+12. Use AI tools to check matrix derivations, debug EM implementations, and identify modeling assumptions.
+
+::: {.note}
+Your continuous latent-variable notes introduce PCA, kernel PCA, probabilistic PCA, factor analysis, and ICA after presenting dimension reduction as a way to combine high-dimensional observations in $\mathbb R^d$ into low-dimensional representations in $\mathbb R^k$. This chapter focuses on the probabilistic and source-separation branch of that topic.
+:::
+
+## 18.1 From projections to hidden causes
+
+In Chapter 17, PCA chose directions $v_1,\ldots,v_k$ that maximize variance and minimize reconstruction error. The reduced representation was deterministic:
+$$
+z_i = V_k^T(x_i-\bar x),
+\qquad
+\hat x_i = \bar x + V_k z_i.
+$$
+
+A latent-variable model changes the question. Instead of starting with a projection rule, it assumes that each observed vector $x_i\in\mathbb R^d$ is generated from a lower-dimensional hidden vector $z_i\in\mathbb R^k$:
+$$
+z_i \longrightarrow x_i.
+$$
+
+The most important linear Gaussian template is
+$$
+z_i \sim N(0,I_k),
+\qquad
+x_i\mid z_i \sim N(\mu + Wz_i,\Sigma_\varepsilon),
+$$
+where
+
+- $\mu\in\mathbb R^d$ is the mean vector;
+- $W\in\mathbb R^{d\times k}$ is the loading matrix;
+- $z_i\in\mathbb R^k$ is the latent coordinate;
+- $\Sigma_\varepsilon$ is the noise covariance.
+
+Equivalently,
+$$
+x_i = \mu + Wz_i + \varepsilon_i,
+\qquad
+\varepsilon_i\sim N(0,\Sigma_\varepsilon).
+$$
+
+::: {.theory-box}
+**Latent-variable principle.** A high-dimensional vector $x\in\mathbb R^d$ may look complicated because it is observed in many coordinates. A latent-variable model tries to explain $x$ by a small number of hidden factors $z\in\mathbb R^k$, plus noise:
+$$
+\text{observed variation} = \text{structured latent variation} + \text{unstructured noise}.
+$$
+:::
+
+This model is useful for:
+
+- compression;
+- denoising;
+- missing-data imputation;
+- visualization;
+- discovering hidden factors;
+- generative modeling;
+- uncertainty quantification;
+- separating mixed signals.
+
+The same template leads to several classical models:
+
+| Model | Latent distribution | Noise covariance | Goal |
+|---|---:|---:|---|
+| PCA | deterministic coordinates | reconstruction error | variance-preserving projection |
+| PPCA | $z\sim N(0,I)$ | $\sigma^2 I$ | probabilistic PCA and likelihood |
+| Factor analysis | $z\sim N(0,I)$ | diagonal $\Psi$ | correlated data from hidden factors |
+| ICA | independent non-Gaussian sources | often noiseless or small noise | source separation |
+
+## 18.2 The linear Gaussian latent model
+
+Let
+$$
+z\sim N(0,I_k),
+\qquad
+\varepsilon\sim N(0,\Sigma_\varepsilon),
+$$
+with $z$ independent of $\varepsilon$, and define
+$$
+x = \mu + Wz + \varepsilon.
+$$
+
+Then $x$ is also Gaussian because affine transformations and sums of Gaussian random variables are Gaussian. Its mean is
+$$
+E[x] = \mu + W E[z] + E[\varepsilon] = \mu.
+$$
+
+Its covariance is
+$$
+\operatorname{Cov}(x)
+= \operatorname{Cov}(Wz + \varepsilon)
+= W\operatorname{Cov}(z)W^T + \operatorname{Cov}(\varepsilon)
+= WW^T + \Sigma_\varepsilon.
+$$
+
+Thus
+$$
+x\sim N(\mu, C),
+\qquad
+C = WW^T + \Sigma_\varepsilon.
+$$
+
+The matrix $WW^T$ has rank at most $k$. Therefore, the covariance of $x$ is a low-rank structured covariance plus noise.
+
+::: {.theory-box}
+**Marginal covariance of a linear latent model.** If
+$$
+z\sim N(0,I_k),
+\qquad
+x\mid z\sim N(\mu+Wz,\Sigma_\varepsilon),
+$$
+then
+$$
+x\sim N(\mu,WW^T+\Sigma_\varepsilon).
+$$
+The hidden factors create covariance between observed variables.
+:::
+
+This is the key algebra behind both PPCA and factor analysis.
+
+## 18.3 Probabilistic PCA
+
+Probabilistic PCA, or PPCA, makes the isotropic noise assumption
+$$
+\Sigma_\varepsilon = \sigma^2 I_d.
+$$
+The model is
+$$
+z\sim N(0,I_k),
+\qquad
+x\mid z\sim N(\mu + Wz,\sigma^2 I_d).
+$$
+Equivalently,
+$$
+x = \mu + Wz + \varepsilon,
+\qquad
+\varepsilon\sim N(0,\sigma^2 I_d).
+$$
+
+The marginal distribution is
+$$
+x\sim N(\mu, C),
+\qquad
+C = WW^T + \sigma^2 I_d.
+$$
+
+This model says that most variation happens in a $k$-dimensional linear subspace, but every direction receives equal residual noise.
+
+::: {.note}
+PCA gives a subspace. PPCA gives a probability model for data around that subspace. The probability model gives likelihoods, posterior uncertainty, missing-data handling, and generative sampling.
+:::
+
+### Posterior distribution of the latent coordinate
+
+Because $(z,x)$ is jointly Gaussian, the posterior $p(z\mid x)$ is Gaussian. We derive it by completing the square.
+
+The prior and likelihood are
+$$
+p(z)\propto \exp\left(-\frac12 z^Tz\right),
+$$
+
+$$
+p(x\mid z)\propto \exp\left(-\frac{1}{2\sigma^2}\|x-\mu-Wz\|^2\right).
+$$
+
+Thus
+$$
+\log p(z\mid x)
+= -\frac12 z^Tz
+  -\frac{1}{2\sigma^2}(x-\mu-Wz)^T(x-\mu-Wz)
+  + \text{constant}.
+$$
+
+Let
+$$
+y=x-\mu.
+$$
+Then
+$$
+\|y-Wz\|^2
+= y^Ty - 2z^TW^Ty + z^TW^TWz.
+$$
+Ignoring constants not depending on $z$,
+$$
+\log p(z\mid x)
+= -\frac12 z^Tz
+  + \frac{1}{\sigma^2}z^TW^Ty
+  - \frac{1}{2\sigma^2} z^TW^TWz
+  + \text{constant}.
+$$
+
+Collect the quadratic term:
+$$
+\log p(z\mid x)
+= -\frac12 z^T\left(I_k + \frac1{\sigma^2}W^TW\right)z
+  + z^T\left(\frac1{\sigma^2}W^Ty\right)
+  + \text{constant}.
+$$
+
+Define
+$$
+M = W^TW + \sigma^2 I_k.
+$$
+Then
+$$
+I_k + \frac1{\sigma^2}W^TW
+= \frac1{\sigma^2}M.
+$$
+The posterior covariance is
+$$
+\Sigma_{z\mid x} = \sigma^2 M^{-1},
+$$
+and the posterior mean is
+$$
+E[z\mid x] = M^{-1}W^T(x-\mu).
+$$
+
+::: {.theory-box}
+**PPCA posterior.** For
+$$
+z\sim N(0,I_k),
+\qquad
+x\mid z\sim N(\mu+Wz,\sigma^2I_d),
+$$
+let
+$$
+M=W^TW+\sigma^2I_k.
+$$
+Then
+$$
+p(z\mid x)=N\left(M^{-1}W^T(x-\mu),\ \sigma^2M^{-1}\right).
+$$
+The posterior mean is the probabilistic version of a PCA score.
+:::
+
+### Reconstruction and uncertainty
+
+The posterior mean reconstruction is
+$$
+\hat x
+= \mu + W E[z\mid x]
+= \mu + W M^{-1} W^T(x-\mu).
+$$
+
+The matrix
+$$
+W M^{-1} W^T
+$$
+is a shrinkage version of the orthogonal projection matrix. When $\sigma^2$ is small, this approaches projection onto the column space of $W$. When $\sigma^2$ is large, the reconstruction shrinks toward $\mu$.
+
+::: {.interactive-card}
+### Interactive 18.1: latent factors, loadings, and isotropic noise
+
+Use the sliders to change the signal strength and noise level in a two-dimensional PPCA model. The arrows show the loading directions and the cloud shows generated observations.
+
+<div class="ml2-control-panel">
+  <label>Signal strength $\|W\|$: <span id="ch18-latent-signal-value">1.50</span></label>
+  <input id="ch18-latent-signal" type="range" min="0.2" max="3.0" step="0.05" value="1.5">
+  <label>Noise standard deviation $\sigma$: <span id="ch18-latent-noise-value">0.40</span></label>
+  <input id="ch18-latent-noise" type="range" min="0.05" max="1.4" step="0.05" value="0.4">
+</div>
+<div id="ch18-latent-plot" class="plotly-demo"></div>
+<div id="ch18-latent-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh18LatentPPCA({
+    plotId: "ch18-latent-plot",
+    signalId: "ch18-latent-signal",
+    signalValueId: "ch18-latent-signal-value",
+    noiseId: "ch18-latent-noise",
+    noiseValueId: "ch18-latent-noise-value",
+    summaryId: "ch18-latent-summary"
+  });
+});
+</script>
+:::
+
+## 18.4 Maximum likelihood PPCA and ordinary PCA
+
+Suppose we observe centered data $x_1,\ldots,x_n\in\mathbb R^d$ with sample covariance
+$$
+S = \frac1n\sum_{i=1}^n x_ix_i^T.
+$$
+Under PPCA,
+$$
+x_i\sim N(0,C),
+\qquad
+C=WW^T+\sigma^2I_d.
+$$
+The log likelihood is
+$$
+\ell(W,\sigma^2)
+= -\frac n2\left[d\log(2\pi)+\log|C|+\operatorname{tr}(C^{-1}S)\right].
+$$
+
+Let the eigendecomposition of $S$ be
+$$
+S = U\Lambda U^T,
+\qquad
+\Lambda=\operatorname{diag}(\lambda_1,\ldots,\lambda_d),
+$$
+where
+$$
+\lambda_1\ge \lambda_2\ge\cdots\ge\lambda_d\ge0.
+$$
+
+The maximum likelihood solution has column space equal to the principal subspace spanned by the first $k$ eigenvectors. More precisely, one form of the solution is
+$$
+\hat W
+= U_k(\Lambda_k - \hat\sigma^2 I_k)^{1/2}R,
+$$
+where
+
+- $U_k=[u_1,\ldots,u_k]$;
+- $\Lambda_k=\operatorname{diag}(\lambda_1,\ldots,\lambda_k)$;
+- $R$ is any $k\times k$ orthogonal rotation;
+- the estimated residual variance is
+$$
+\hat\sigma^2
+= \frac1{d-k}\sum_{j=k+1}^d \lambda_j.
+$$
+
+::: {.theory-box}
+**PPCA-PCA connection.** Maximum likelihood PPCA recovers the same principal subspace as PCA. PCA is the limiting or subspace part of PPCA, while PPCA additionally estimates isotropic residual variance and latent posterior uncertainty.
+:::
+
+The rotation $R$ is not identifiable: $Wz=(WR)(R^Tz)$ and $R^Tz\sim N(0,I_k)$ when $R$ is orthogonal. Therefore, PPCA identifies the latent subspace but not a unique coordinate orientation inside the subspace.
+
+### Why likelihood matters
+
+PCA is usually presented through variance maximization or reconstruction error. PPCA adds likelihood:
+$$
+p(x_1,\ldots,x_n\mid W,\sigma^2,\mu).
+$$
+Likelihood allows us to:
+
+- compare latent dimensions $k$;
+- handle missing data by marginalization;
+- sample synthetic observations;
+- compute posterior uncertainty for $z$;
+- extend the model to mixtures of PPCAs;
+- connect PCA to Bayesian and probabilistic ML.
+
+::: {.interactive-card}
+### Interactive 18.2: PPCA reconstruction shrinkage
+
+The posterior mean reconstruction is
+$$
+\hat x = \mu + W(W^TW+\sigma^2I)^{-1}W^T(x-\mu).
+$$
+As $\sigma$ increases, the posterior latent score shrinks and the reconstruction moves toward the mean.
+
+<div class="ml2-control-panel">
+  <label>Noise standard deviation $\sigma$: <span id="ch18-ppca-noise-value">0.40</span></label>
+  <input id="ch18-ppca-noise" type="range" min="0.05" max="2.0" step="0.05" value="0.4">
+</div>
+<div id="ch18-ppca-plot" class="plotly-demo"></div>
+<div id="ch18-ppca-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh18PPCAShrinkage({
+    plotId: "ch18-ppca-plot",
+    noiseId: "ch18-ppca-noise",
+    noiseValueId: "ch18-ppca-noise-value",
+    summaryId: "ch18-ppca-summary"
+  });
+});
+</script>
+:::
+
+## 18.5 EM algorithm for PPCA
+
+The latent variables $z_i$ are unobserved. This makes PPCA a natural example of the expectation-maximization algorithm.
+
+The complete-data log likelihood is based on
+$$
+p(x_i,z_i)=p(x_i\mid z_i)p(z_i).
+$$
+Ignoring constants,
+$$
+\log p(x_i,z_i)
+= -\frac{d}{2}\log\sigma^2
+  -\frac1{2\sigma^2}\|x_i-\mu-Wz_i\|^2
+  -\frac12 z_i^Tz_i.
+$$
+
+Assume the data are centered, so $\mu=0$. At iteration $t$, with current parameters $W^{(t)}$ and $\sigma^{2(t)}$, define
+$$
+M^{(t)} = (W^{(t)})^TW^{(t)} + \sigma^{2(t)}I_k.
+$$
+
+### E-step
+
+Compute
+$$
+E[z_i\mid x_i]
+= (M^{(t)})^{-1}(W^{(t)})^Tx_i.
+$$
+Also compute
+$$
+E[z_iz_i^T\mid x_i]
+= \sigma^{2(t)}(M^{(t)})^{-1}
+  + E[z_i\mid x_i]E[z_i\mid x_i]^T.
+$$
+
+### M-step
+
+Update
+$$
+W^{(t+1)}
+= \left(\sum_{i=1}^n x_i E[z_i\mid x_i]^T\right)
+  \left(\sum_{i=1}^n E[z_iz_i^T\mid x_i]\right)^{-1}.
+$$
+
+The noise variance update is
+$$
+\sigma^{2(t+1)}
+= \frac1{nd}\sum_{i=1}^n
+\left[
+\|x_i\|^2
+-2E[z_i\mid x_i]^T(W^{(t+1)})^Tx_i
++\operatorname{tr}\left(E[z_iz_i^T\mid x_i](W^{(t+1)})^TW^{(t+1)}\right)
+\right].
+$$
+
+::: {.theory-box}
+**EM for PPCA.** The E-step computes posterior latent moments. The M-step solves a weighted least-squares problem for the loading matrix and updates the isotropic residual variance.
+:::
+
+The EM view is important because it generalizes easily to:
+
+- missing entries in $x_i$;
+- mixtures of PPCA models;
+- factor analysis;
+- nonlinear latent-variable models;
+- variational autoencoders.
+
+## 18.6 Factor analysis
+
+Factor analysis uses the same linear Gaussian latent structure,
+$$
+z\sim N(0,I_k),
+\qquad
+x\mid z\sim N(\mu+\Lambda z,\Psi),
+$$
+but now the noise covariance is diagonal:
+$$
+\Psi=\operatorname{diag}(\psi_1,\ldots,\psi_d),
+\qquad
+\psi_j>0.
+$$
+
+The marginal model is
+$$
+x\sim N(\mu, \Lambda\Lambda^T+\Psi).
+$$
+
+Here $\Lambda\in\mathbb R^{d\times k}$ is the factor loading matrix. The diagonal entries of $\Psi$ are called **uniquenesses**. They measure feature-specific variation not explained by common factors.
+
+::: {.theory-box}
+**Factor analysis covariance decomposition.**
+$$
+\operatorname{Cov}(x) = \underbrace{\Lambda\Lambda^T}_{\text{common factor covariance}} + \underbrace{\Psi}_{\text{feature-specific uniqueness}}.
+$$
+The off-diagonal covariance comes only from shared factors. The diagonal has both shared-factor variance and uniqueness variance.
+:::
+
+### Communalities and uniquenesses
+
+For variable $j$, the variance is
+$$
+\operatorname{Var}(x_j)
+= \sum_{\ell=1}^k \lambda_{j\ell}^2 + \psi_j.
+$$
+The common-factor part
+$$
+h_j^2 = \sum_{\ell=1}^k \lambda_{j\ell}^2
+$$
+is called the **communality**. The residual part $\psi_j$ is the uniqueness.
+
+Factor analysis is especially useful when observed variables are correlated because of a few common hidden causes. Examples include:
+
+- psychological test scores explained by cognitive factors;
+- gene expression features explained by biological pathways;
+- asset returns explained by market factors;
+- survey responses explained by latent attitudes;
+- sensor measurements explained by environmental drivers.
+
+### PPCA versus factor analysis
+
+PPCA assumes
+$$
+\Sigma_\varepsilon = \sigma^2I_d.
+$$
+Factor analysis assumes
+$$
+\Sigma_\varepsilon = \Psi=\operatorname{diag}(\psi_1,\ldots,\psi_d).
+$$
+
+Thus PPCA treats all coordinates as having the same residual noise variance. Factor analysis allows each coordinate to have its own residual noise level.
+
+| Property | PPCA | Factor analysis |
+|---|---|---|
+| Noise covariance | $\sigma^2 I$ | diagonal $\Psi$ |
+| Principal-subspace connection | direct | less direct |
+| Main goal | probabilistic PCA | explain covariance by common factors |
+| Residual variance | same for all features | feature-specific |
+| Interpretability | subspace-oriented | factor-oriented |
+
+### Posterior factors
+
+For factor analysis, let
+$$
+C = \Lambda\Lambda^T+\Psi.
+$$
+The posterior of $z$ given $x$ is Gaussian:
+$$
+p(z\mid x)=N(m_z,V_z),
+$$
+where
+$$
+V_z = (I_k+\Lambda^T\Psi^{-1}\Lambda)^{-1},
+$$
+
+$$
+m_z = V_z\Lambda^T\Psi^{-1}(x-\mu).
+$$
+
+This is similar to PPCA, but the inverse noise covariance $\Psi^{-1}$ weights coordinates according to their reliability.
+
+::: {.interactive-card}
+### Interactive 18.3: factor-analysis covariance
+
+Factor analysis decomposes covariance into a low-rank common-factor part and a diagonal uniqueness part. Change the factor strength and uniqueness to see how the covariance heatmap changes.
+
+<div class="ml2-control-panel">
+  <label>Common factor strength: <span id="ch18-fa-factor-value">1.00</span></label>
+  <input id="ch18-fa-factor" type="range" min="0.1" max="2.5" step="0.05" value="1.0">
+  <label>Uniqueness level: <span id="ch18-fa-unique-value">0.40</span></label>
+  <input id="ch18-fa-unique" type="range" min="0.05" max="1.8" step="0.05" value="0.4">
+</div>
+<div id="ch18-fa-plot" class="plotly-demo"></div>
+<div id="ch18-fa-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh18FactorCovariance({
+    plotId: "ch18-fa-plot",
+    factorId: "ch18-fa-factor",
+    factorValueId: "ch18-fa-factor-value",
+    uniqueId: "ch18-fa-unique",
+    uniqueValueId: "ch18-fa-unique-value",
+    summaryId: "ch18-fa-summary"
+  });
+});
+</script>
+:::
+
+## 18.7 Identifiability and rotation
+
+Latent-variable models are often not uniquely identifiable.
+
+If $R$ is an orthogonal $k\times k$ matrix, then
+$$
+\Lambda z = (\Lambda R)(R^Tz).
+$$
+Since $z\sim N(0,I)$ implies $R^Tz\sim N(0,I)$, the marginal distribution of $x$ does not change. Therefore, $\Lambda$ and $\Lambda R$ define the same covariance model.
+
+This rotational nonidentifiability means that the loading matrix is not unique without extra constraints. In exploratory factor analysis, rotations are often used to make factors easier to interpret.
+
+Common rotations include:
+
+- **varimax**, which encourages sparse loadings;
+- **promax**, which allows correlated factors;
+- domain-specific rotations chosen for interpretability.
+
+::: {.note}
+Nonidentifiability is not always a defect. If the goal is prediction or density modeling, the covariance may be enough. If the goal is interpretation, rotation and domain knowledge become important.
+:::
+
+## 18.8 Independent component analysis
+
+PCA and PPCA search for directions explaining variance. Factor analysis searches for common latent covariance factors. Independent component analysis, or ICA, has a different goal: recover statistically independent sources from observed mixtures.
+
+A basic noiseless ICA model is
+$$
+x = As,
+$$
+where
+
+- $s=(s_1,\ldots,s_k)^T$ are independent latent sources;
+- $A$ is an unknown mixing matrix;
+- $x$ is the observed mixture.
+
+If $A$ is square and invertible, the goal is to find an unmixing matrix $B$ such that
+$$
+\hat s = Bx
+$$
+recovers the sources up to permutation and scaling.
+
+ICA usually assumes that the sources are non-Gaussian. This is essential.
+
+::: {.theory-box}
+**Why non-Gaussianity is needed.** If $s\sim N(0,I)$ and $Q$ is orthogonal, then $Qs\sim N(0,I)$. Gaussian sources are rotationally symmetric, so their independent directions cannot be identified by rotation. Non-Gaussianity breaks this symmetry.
+:::
+
+### PCA whitening before ICA
+
+ICA is commonly performed after centering and whitening.
+
+Center:
+$$
+\tilde x = x - \bar x.
+$$
+
+Whiten:
+$$
+y = D^{-1/2}U^T\tilde x,
+$$
+where
+$$
+\operatorname{Cov}(x)=UDU^T.
+$$
+Then
+$$
+\operatorname{Cov}(y)=I.
+$$
+
+After whitening, ICA only needs to find an orthogonal rotation that makes components as independent and non-Gaussian as possible.
+
+### Non-Gaussianity objectives
+
+Several criteria can measure non-Gaussianity:
+
+1. **Kurtosis.** For standardized $u$, kurtosis is
+$$
+\operatorname{kurt}(u)=E[u^4]-3.
+$$
+Gaussian variables have kurtosis $0$.
+
+2. **Negentropy.** Entropy is largest for a Gaussian among distributions with the same variance. Non-Gaussianity can be measured by distance from Gaussian entropy.
+
+3. **Mutual information.** Independence means the joint density factorizes:
+$$
+p(s_1,\ldots,s_k)=\prod_{j=1}^k p_j(s_j).
+$$
+ICA can be viewed as finding a transformation that minimizes mutual information between components.
+
+### FastICA fixed-point idea
+
+For one component, FastICA seeks a unit vector $w$ so that
+$$
+s=w^Tx
+$$
+is non-Gaussian. A common fixed-point iteration has the form
+$$
+w^{\mathrm{new}}
+= E[xg(w^Tx)] - E[g'(w^Tx)]w,
+$$
+followed by normalization
+$$
+w^{\mathrm{new}}\leftarrow \frac{w^{\mathrm{new}}}{\|w^{\mathrm{new}}\|}.
+$$
+Here $g$ is a nonlinear function such as
+$$
+g(u)=\tanh(u).
+$$
+For multiple components, one also orthogonalizes the rows of the unmixing matrix.
+
+::: {.interactive-card}
+### Interactive 18.4: independent sources and mixed observations
+
+The left panel shows mixed observations. The right panel shows the original independent sources. Changing the mixing angle changes the observed mixture while preserving the underlying independent signals.
+
+<div class="ml2-control-panel">
+  <label>Mixing angle: <span id="ch18-ica-angle-value">35</span> degrees</label>
+  <input id="ch18-ica-angle" type="range" min="0" max="80" step="1" value="35">
+  <label>Source non-Gaussianity: <span id="ch18-ica-shape-value">1.00</span></label>
+  <input id="ch18-ica-shape" type="range" min="0.2" max="2.5" step="0.05" value="1.0">
+</div>
+<div id="ch18-ica-plot" class="plotly-demo"></div>
+<div id="ch18-ica-summary" class="ml2-summary"></div>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh18ICAMixing({
+    plotId: "ch18-ica-plot",
+    angleId: "ch18-ica-angle",
+    angleValueId: "ch18-ica-angle-value",
+    shapeId: "ch18-ica-shape",
+    shapeValueId: "ch18-ica-shape-value",
+    summaryId: "ch18-ica-summary"
+  });
+});
+</script>
+:::
+
+## 18.9 Comparing PCA, PPCA, factor analysis, and ICA
+
+These methods are easy to confuse because all of them use linear transformations. Their assumptions and goals are different.
+
+| Method | Main assumption | Optimization target | Output | Typical use |
+|---|---|---|---|---|
+| PCA | high variance directions are important | variance / reconstruction | orthogonal components | compression, visualization |
+| PPCA | data near a low-dimensional Gaussian latent subspace | likelihood | latent posterior, noise variance | probabilistic PCA, missing data |
+| Factor analysis | correlations caused by common hidden factors | likelihood | loadings and uniquenesses | interpretable covariance factors |
+| ICA | observations are mixtures of independent non-Gaussian sources | independence / non-Gaussianity | separated sources | blind source separation |
+
+::: {.warning}
+A low-dimensional representation is not automatically meaningful. PCA directions can chase noise or scale; factor rotations are not unique; ICA can fail for Gaussian sources; PPCA assumes isotropic residual noise. Always connect the method assumptions to the scientific or engineering question.
+:::
+
+## 18.10 Model selection and evaluation
+
+Choosing the latent dimension $k$ is a central modeling decision.
+
+Possible criteria include:
+
+1. **Explained variance** for PCA-like models:
+$$
+\operatorname{EVR}(k)=\frac{\sum_{j=1}^k\lambda_j}{\sum_{j=1}^d\lambda_j}.
+$$
+
+2. **Marginal likelihood** for probabilistic models:
+$$
+\ell_k = \sum_{i=1}^n \log p_k(x_i).
+$$
+
+3. **AIC or BIC**, using the number of free parameters.
+
+4. **Cross-validated reconstruction error**:
+$$
+\frac1{|\mathcal V|}\sum_{i\in\mathcal V}\|x_i-\hat x_i\|^2.
+$$
+
+5. **Downstream predictive performance**, if the latent representation is used as features for a supervised task.
+
+6. **Interpretability**, especially for factor analysis and ICA.
+
+### Parameter counting
+
+For PPCA with dimension $k$, $W$ has $dk$ entries, but rotations are not identifiable, so one subtracts $k(k-1)/2$ rotational degrees of freedom. There is also one variance parameter $\sigma^2$ and $d$ mean parameters. A rough count is
+$$
+dk - \frac{k(k-1)}2 + 1 + d.
+$$
+
+For factor analysis, the diagonal uniqueness matrix adds $d$ parameters rather than one isotropic variance:
+$$
+dk - \frac{k(k-1)}2 + d + d.
+$$
+
+These counts are useful for BIC-style model comparison.
+
+## 18.11 Python example: PPCA from scratch
+
+The following example simulates data from a PPCA model and compares PCA reconstruction with the PPCA posterior mean reconstruction.
+
+```{python}
+#| label: ch18-ppca-simulation
+#| echo: true
+#| warning: false
+#| message: false
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.decomposition import PCA
+
+rng = np.random.default_rng(18)
+
+n = 400
+d = 5
+k = 2
+sigma = 0.35
+
+W_true = np.array([
+    [2.0, 0.2],
+    [1.2, 1.0],
+    [0.5, 1.4],
+    [-0.8, 0.7],
+    [0.3, -1.1],
+])
+mu_true = np.array([1.0, -0.5, 0.4, 0.0, 0.8])
+
+Z = rng.normal(size=(n, k))
+X = mu_true + Z @ W_true.T + sigma * rng.normal(size=(n, d))
+Xc = X - X.mean(axis=0)
+
+pca = PCA(n_components=k)
+Z_pca = pca.fit_transform(Xc)
+Xhat_pca = pca.inverse_transform(Z_pca) + X.mean(axis=0)
+
+# Closed-form PPCA loading estimate from sample covariance.
+S = (Xc.T @ Xc) / n
+vals, vecs = np.linalg.eigh(S)
+idx = vals.argsort()[::-1]
+vals = vals[idx]
+vecs = vecs[:, idx]
+
+sigma2_hat = vals[k:].mean()
+W_hat = vecs[:, :k] @ np.diag(np.sqrt(np.maximum(vals[:k] - sigma2_hat, 0.0)))
+M = W_hat.T @ W_hat + sigma2_hat * np.eye(k)
+Z_post = Xc @ W_hat @ np.linalg.inv(M)  # rows are E[z_i | x_i]
+Xhat_ppca = X.mean(axis=0) + Z_post @ W_hat.T
+
+mse_pca = np.mean((X - Xhat_pca) ** 2)
+mse_ppca = np.mean((X - Xhat_ppca) ** 2)
+print("Estimated sigma^2:", round(float(sigma2_hat), 4))
+print("PCA reconstruction MSE:", round(float(mse_pca), 4))
+print("PPCA posterior-mean reconstruction MSE:", round(float(mse_ppca), 4))
+```
+
+```{python}
+#| label: ch18-ppca-scores-plot
+#| echo: true
+plt.figure(figsize=(6, 4))
+plt.scatter(Z_post[:, 0], Z_post[:, 1], s=14, alpha=0.7)
+plt.xlabel("posterior factor 1")
+plt.ylabel("posterior factor 2")
+plt.title("PPCA posterior mean latent coordinates")
+plt.show()
+```
+
+The posterior mean scores are shrinkage coordinates. They are related to PCA scores but depend explicitly on the estimated noise variance.
+
+## 18.12 Python example: EM for PPCA
+
+Here is a compact EM implementation for centered data.
+
+```{python}
+#| label: ch18-ppca-em
+#| echo: true
+#| warning: false
+#| message: false
+import numpy as np
+
+def ppca_em(X, k, max_iter=100, tol=1e-6, seed=0):
+    """Fit PPCA to centered data X by EM.
+
+    Returns W, sigma2, and a list of log-likelihood values.
+    """
+    rng = np.random.default_rng(seed)
+    n, d = X.shape
+    W = 0.1 * rng.normal(size=(d, k))
+    sigma2 = float(np.var(X) * 0.5)
+    loglikes = []
+
+    for iteration in range(max_iter):
+        M = W.T @ W + sigma2 * np.eye(k)
+        M_inv = np.linalg.inv(M)
+
+        Ez = X @ W @ M_inv                     # n by k
+        Ezz_sum = n * sigma2 * M_inv + Ez.T @ Ez
+
+        W_new = (X.T @ Ez) @ np.linalg.inv(Ezz_sum)
+
+        X_sq = np.sum(X * X)
+        cross = np.trace(Ez @ W_new.T @ X.T)
+        quad = np.trace(Ezz_sum @ (W_new.T @ W_new))
+        sigma2_new = (X_sq - 2 * cross + quad) / (n * d)
+        sigma2_new = max(float(sigma2_new), 1e-10)
+
+        C = W_new @ W_new.T + sigma2_new * np.eye(d)
+        sign, logdet = np.linalg.slogdet(C)
+        invC = np.linalg.inv(C)
+        S = (X.T @ X) / n
+        ll = -0.5 * n * (d * np.log(2 * np.pi) + logdet + np.trace(invC @ S))
+        loglikes.append(float(ll))
+
+        if iteration > 0 and abs(loglikes[-1] - loglikes[-2]) < tol * (1 + abs(loglikes[-2])):
+            W, sigma2 = W_new, sigma2_new
+            break
+
+        W, sigma2 = W_new, sigma2_new
+
+    return W, sigma2, loglikes
+
+W_em, sigma2_em, loglikes = ppca_em(Xc, k=2, max_iter=100, seed=123)
+print("EM sigma^2:", round(sigma2_em, 4))
+print("Number of EM iterations:", len(loglikes))
+print("Final log likelihood:", round(loglikes[-1], 2))
+```
+
+```{python}
+#| label: ch18-ppca-em-plot
+#| echo: true
+plt.figure(figsize=(6, 4))
+plt.plot(loglikes, marker="o")
+plt.xlabel("EM iteration")
+plt.ylabel("log likelihood")
+plt.title("PPCA EM monotonically improves the likelihood")
+plt.show()
+```
+
+The EM likelihood should generally increase until convergence. Small numerical fluctuations may occur if the update is modified or regularized.
+
+## 18.13 Python example: factor analysis
+
+Now we simulate data where different features have different uniqueness variances. This violates the PPCA isotropic-noise assumption and is better matched by factor analysis.
+
+```{python}
+#| label: ch18-factor-analysis-python
+#| echo: true
+#| warning: false
+#| message: false
+from sklearn.decomposition import FactorAnalysis
+
+rng = np.random.default_rng(1818)
+n = 600
+d = 6
+k = 2
+
+Lambda_true = np.array([
+    [1.6, 0.0],
+    [1.3, 0.2],
+    [0.9, 0.5],
+    [0.0, 1.4],
+    [0.2, 1.2],
+    [-0.4, 0.9],
+])
+psi_true = np.array([0.15, 0.25, 0.50, 0.20, 0.35, 0.80])
+
+Z = rng.normal(size=(n, k))
+E = rng.normal(scale=np.sqrt(psi_true), size=(n, d))
+X_fa = Z @ Lambda_true.T + E
+X_fa = X_fa - X_fa.mean(axis=0)
+
+fa = FactorAnalysis(n_components=k, random_state=0)
+Z_fa = fa.fit_transform(X_fa)
+Lambda_hat = fa.components_.T
+psi_hat = fa.noise_variance_
+
+print("Estimated uniquenesses:")
+print(np.round(psi_hat, 3))
+print("True uniquenesses:")
+print(np.round(psi_true, 3))
+```
+
+```{python}
+#| label: ch18-factor-analysis-plot
+#| echo: true
+plt.figure(figsize=(6, 4))
+plt.scatter(Z_fa[:, 0], Z_fa[:, 1], s=12, alpha=0.65)
+plt.xlabel("estimated factor 1")
+plt.ylabel("estimated factor 2")
+plt.title("Estimated factor scores")
+plt.show()
+```
+
+Because factor analysis is rotation invariant, individual loading columns may not match the true columns directly. The fitted model can still recover the common-factor covariance structure.
+
+## 18.14 Python example: independent component analysis
+
+The classical ICA example is blind source separation. We mix independent signals and try to recover them from the mixtures.
+
+```{python}
+#| label: ch18-ica-python
+#| echo: true
+#| warning: false
+#| message: false
+from sklearn.decomposition import FastICA
+
+rng = np.random.default_rng(99)
+n = 1000
+t = np.linspace(0, 8, n)
+
+s1 = np.sin(2 * np.pi * t)
+s2 = np.sign(np.sin(3 * np.pi * t))
+s3 = rng.laplace(size=n)
+S_true = np.c_[s1, s2, s3]
+S_true = (S_true - S_true.mean(axis=0)) / S_true.std(axis=0)
+
+A = np.array([
+    [1.0, 0.6, 0.3],
+    [0.4, 1.0, 0.5],
+    [0.2, 0.4, 1.0],
+])
+X_mix = S_true @ A.T
+
+ica = FastICA(n_components=3, random_state=0, whiten="unit-variance", max_iter=1000)
+S_est = ica.fit_transform(X_mix)
+
+# Correlations between true and estimated sources, up to signs and permutations.
+corr = np.corrcoef(S_true.T, S_est.T)[:3, 3:]
+print(np.round(corr, 3))
+```
+
+```{python}
+#| label: ch18-ica-plot
+#| echo: true
+fig, axes = plt.subplots(3, 1, figsize=(8, 6), sharex=True)
+for j, ax in enumerate(axes):
+    ax.plot(S_est[:, j], linewidth=1)
+    ax.set_ylabel(f"IC {j+1}")
+axes[-1].set_xlabel("time index")
+fig.suptitle("FastICA recovered components, up to sign and order")
+plt.tight_layout()
+plt.show()
+```
+
+ICA cannot determine the order or sign of the recovered components. If $s_j$ is a source, then $-s_j$ is also an independent source, and the ordering of sources is arbitrary.
+
+## 18.15 AI-assisted learning box
+
+::: {.ai-box}
+Use AI as a derivation checker and debugging assistant, not as an authority.
+
+Suggested prompts:
+
+1. **Posterior derivation check.**  
+   “Starting from $p(z)p(x\mid z)$ for PPCA, complete the square and derive $p(z\mid x)$. Point out the dimensions of every matrix.”
+
+2. **EM debugging.**  
+   “Here is my PPCA EM code. Check whether my E-step computes both $E[z_i\mid x_i]$ and $E[z_iz_i^T\mid x_i]$ correctly. Do not rewrite everything; identify the exact mathematical bug.”
+
+3. **Model comparison.**  
+   “Compare PCA, PPCA, factor analysis, and ICA for a dataset of 200 samples and 500 gene-expression variables. Which assumptions are plausible? Which diagnostics should I report?”
+
+4. **Counterexample generation.**  
+   “Give a concrete dataset where PCA gives a useful two-dimensional view but ICA is not identifiable. Explain using Gaussian rotational symmetry.”
+
+5. **Interpretability check.**  
+   “I fit a two-factor model. The loading matrix changes after rotation but the covariance fit is the same. Explain why this is not a contradiction.”
+:::
+
+## 18.16 Common mistakes
+
+1. **Treating PCA components as causal factors.** PCA directions are variance directions, not necessarily causes.
+
+2. **Ignoring scaling.** PCA and factor analysis can be dominated by variables with large units or variance.
+
+3. **Forgetting rotational nonidentifiability.** PPCA and factor analysis loading matrices are not unique.
+
+4. **Using ICA on Gaussian data.** ICA requires non-Gaussian sources for identifiability.
+
+5. **Comparing factor columns directly.** Because of rotation, compare subspaces, covariance reconstruction, or rotated interpretable loadings.
+
+6. **Choosing $k$ only by aesthetics.** Use likelihood, reconstruction, cross-validation, downstream tasks, or scientific interpretability.
+
+7. **Assuming low reconstruction error means useful representation.** A representation can reconstruct noise well but fail in prediction or interpretation.
+
+## 18.17 Exercises
+
+1. **PPCA marginal distribution.**  
+   Show that if $z\sim N(0,I_k)$ and $x\mid z\sim N(\mu+Wz,\sigma^2I_d)$, then $x\sim N(\mu,WW^T+\sigma^2I_d)$.
+
+2. **Posterior mean.**  
+   Complete the square to derive
+   $$
+   E[z\mid x]=(W^TW+\sigma^2I)^{-1}W^T(x-\mu).
+   $$
+
+3. **Shrinkage.**  
+   Suppose $W^TW=\operatorname{diag}(a_1,\ldots,a_k)$. Explain how the posterior mean shrinks each latent coordinate as $\sigma^2$ increases.
+
+4. **Closed-form PPCA.**  
+   Let $S=U\Lambda U^T$. Explain why the maximum-likelihood PPCA loading matrix has the same column space as the first $k$ principal components.
+
+5. **PPCA EM.**  
+   Implement the PPCA EM algorithm and verify that the log likelihood increases with iterations.
+
+6. **Factor-analysis covariance.**  
+   For a one-factor model with loadings $\lambda_1,\ldots,\lambda_d$, compute $\operatorname{Cov}(x_i,x_j)$ for $i\ne j$.
+
+7. **Communality.**  
+   Given a loading matrix $\Lambda$, compute each feature's communality and uniqueness fraction.
+
+8. **Rotation.**  
+   Let $R$ be an orthogonal matrix. Show that $\Lambda\Lambda^T=(\Lambda R)(\Lambda R)^T$.
+
+9. **ICA identifiability.**  
+   Explain why independent Gaussian sources cannot be recovered uniquely by ICA.
+
+10. **Whitening.**  
+    Given a covariance matrix $S=UDU^T$, prove that $D^{-1/2}U^Tx$ has identity covariance when $x$ is centered and has covariance $S$.
+
+11. **FastICA intuition.**  
+    Explain why a nonlinear function such as $g(u)=\tanh(u)$ helps search for non-Gaussian projections.
+
+12. **Applied comparison.**  
+    Choose a dataset and fit PCA, factor analysis, and ICA with the same number of components. Compare reconstruction, interpretability, and downstream classification or regression performance.
+
+## 18.18 Mini project prompt
+
+::: {.project-box}
+**Project: latent structure in high-dimensional data.**
+
+Choose a high-dimensional dataset such as images, gene expression, financial returns, survey data, or sensor measurements.
+
+Your report should include:
+
+1. preprocessing and scaling choices;
+2. PCA baseline with explained variance;
+3. PPCA or factor-analysis model with selected latent dimension;
+4. if appropriate, ICA source-separation analysis;
+5. visualization of latent coordinates or loadings;
+6. reconstruction or likelihood evaluation;
+7. downstream task evaluation, if labels are available;
+8. interpretation of factors/components;
+9. a section on model assumptions and failure modes;
+10. an AI-use appendix documenting prompts used for debugging or explanation.
+:::
+
+## 18.19 Chapter summary
+
+- A latent-variable model explains observed data $x$ using hidden variables $z$.
+- PPCA assumes $x=\mu+Wz+\varepsilon$ with $z\sim N(0,I)$ and $\varepsilon\sim N(0,\sigma^2I)$.
+- The PPCA marginal covariance is $WW^T+\sigma^2I$.
+- The PPCA posterior $p(z\mid x)$ is Gaussian and gives uncertainty-aware latent coordinates.
+- Maximum likelihood PPCA recovers the ordinary PCA principal subspace.
+- EM for PPCA alternates between posterior latent moments and loading/noise updates.
+- Factor analysis generalizes PPCA by allowing feature-specific diagonal noise $\Psi$.
+- ICA seeks independent non-Gaussian sources, not maximum-variance directions.
+- PCA, PPCA, factor analysis, and ICA are all linear representation methods, but they answer different modeling questions.
+
+## Companion lab
+
+The companion lab is here: [lab-18-ppca-factor-analysis-ica.ipynb](../labs/lab-18-ppca-factor-analysis-ica.ipynb).

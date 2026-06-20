@@ -1,0 +1,105 @@
+project:
+  type: book
+  output-dir: _book
+  resources:
+    - assets/**
+    - data/**
+    - labs/*.ipynb
+    - projects/*.qmd
+
+book:
+  title: "Advanced Machine Learning and Statistical Learning Theory"
+  subtitle: "A Modern Interactive E-Book with Theory, Computation, and AI-Assisted Exploration"
+  author: "He Wang"
+  date: today
+  chapters:
+    - index.qmd
+    - introduction.qmd
+    - roadmap.qmd
+    - labs/labs-summary.qmd
+    - interactive-htmls.qmd
+    - part: "Foundations of Advanced Statistical Learning"
+      chapters:
+        - chapters/chapter-01-advanced-statistical-learning.qmd
+        - chapters/chapter-02-bias-variance-curse-dimensionality.qmd
+        - chapters/chapter-03-model-complexity-generalization.qmd
+
+    - part: "Generalized Linear and Additive Models"
+      chapters:
+        - chapters/chapter-04-ols-assumptions-diagnostics.qmd
+        - chapters/chapter-05-exponential-families-glms.qmd
+        - chapters/chapter-06-poisson-count-models.qmd
+        - chapters/chapter-07-splines-regularization.qmd
+        - chapters/chapter-08-generalized-additive-models.qmd
+        - chapters/chapter-09-kernel-smoothing-local-regression.qmd
+
+    - part: "Bayesian and Probabilistic Machine Learning"
+      chapters:
+        - chapters/chapter-10-bayesian-thinking.qmd
+        - chapters/chapter-11-bayesian-regression-model-selection.qmd
+        - chapters/chapter-12-monte-carlo-methods.qmd
+        - chapters/chapter-13-markov-chain-monte-carlo.qmd
+
+    - part: "Kernel Methods and Gaussian Processes"
+      chapters:
+        - chapters/chapter-14-rkhs.qmd
+        - chapters/chapter-15-kernel-methods-regression-classification.qmd
+        - chapters/chapter-16-gaussian-processes.qmd
+
+    - part: "Latent Variables, Dimension Reduction, and Representation Learning"
+      chapters:
+        - chapters/chapter-17-pca-lda-svd.qmd
+        - chapters/chapter-18-ppca-factor-analysis-ica.qmd
+        - chapters/chapter-19-kernel-pca-manifold-learning.qmd
+
+    - part: "Topological, Geometric, and Modern AI Extensions"
+      chapters:
+        - chapters/chapter-20-topological-data-analysis.qmd
+        - chapters/chapter-21-graphical-models.qmd
+        - chapters/chapter-22-mdp-rl-foundations.qmd
+        - chapters/chapter-23-causal-inference-ab-testing.qmd
+
+    - part: "Project Studio"
+      chapters:
+        - chapters/chapter-24-project-studio.qmd
+    - references.qmd
+  search: true
+  page-navigation: true
+  reader-mode: true
+  sidebar:
+    style: docked
+    collapse-level: 1
+  page-footer:
+    left: "MATH 7339 · Machine Learning and Statistical Learning Theory II"
+    right: "Built with Quarto, Python, MathJax, and Plotly.js"
+
+bibliography: references.bib
+format:
+  html:
+    theme:
+      light: [cosmo, assets/css/book.scss]
+      dark: [darkly, assets/css/book.scss]
+    toc: true
+    grid:
+      sidebar-width: 260px
+      body-width: 1200px
+      margin-width: 260px
+      gutter-width: 0.6rem
+    toc-depth: 3
+    number-sections: true
+    code-fold: show
+    code-tools: true
+    code-copy: true
+    df-print: paged
+    smooth-scroll: true
+    include-in-header: assets/includes/in_header.html
+    html-math-method: mathjax
+    fig-align: center
+
+execute:
+  freeze: auto
+  warning: false
+  message: false
+  echo: true
+
+jupyter: python3

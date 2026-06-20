@@ -1,0 +1,21 @@
+---
+title: "Interactive HTML Examples"
+---
+
+This page confirms that Plotly.js is available globally from the single header include. The reusable interactive functions are loaded from the global `ML2` namespace.
+
+::: {.interactive-card}
+<div id="summary-bias-variance" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() { ML2.renderBiasVariance("summary-bias-variance"); });
+</script>
+:::
+
+::: {.interactive-card}
+<div id="summary-gp" class="plotly-demo"></div>
+<script>
+ML2.onReady(function() { ML2.renderGP("summary-gp"); });
+</script>
+:::
+
+When adding future chapter-specific interactives, add only page-level calls such as `ML2.onReady(function() { ... });`; do not add another Plotly script tag.

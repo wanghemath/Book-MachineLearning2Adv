@@ -1,0 +1,253 @@
+---
+title: "Advanced Machine Learning and Statistical Learning Theory"
+subtitle: "MATH 7339 · Interactive Quarto E-Book"
+description: "A modern graduate e-book for advanced machine learning theory, computation, interactive visualization, and AI-assisted learning."
+number-sections: false
+---
+
+::: {.hero-box}
+This e-book is designed for **MATH 7339: Machine Learning and Statistical Learning Theory II**, the second graduate machine learning theory course for students in **MS Applied Mathematics**. The book develops advanced statistical learning from a mathematical point of view, while keeping every topic computational, visual, and project-ready.
+:::
+
+The guiding theme is that modern machine learning is not only a collection of algorithms. It is a language for connecting **risk minimization**, **probability**, **geometry**, **computation**, **uncertainty**, and **data-driven decision making**.
+
+The basic supervised-learning problem is to use training data
+
+$$
+\mathcal{D}=\{(x_i,y_i):i=1,\ldots,n\}, \qquad x_i\in \mathcal{X}, \quad y_i\in \mathcal{Y},
+$$
+
+to construct a predictor $\widehat f:\mathcal{X}\to\mathcal{Y}$ that performs well on new data. At the population level, the target is often described by the risk
+
+$$
+R(f)=\mathbb{E}_{(X,Y)\sim P}\left[L(Y,f(X))\right],
+$$
+
+while the computable training objective is usually an empirical or regularized empirical risk
+
+$$
+\widehat R_\lambda(f)
+=\frac{1}{n}\sum_{i=1}^n L(y_i,f(x_i))+\lambda\Omega(f).
+$$
+
+This book studies how the choice of model class, regularization, prior distribution, kernel, latent representation, sampling method, or topological feature changes what can be learned from finite data.
+
+## What makes this book different
+
+::: {.theory-box}
+Each chapter is organized around **mathematical structure first**, then computational implementation, then interactive exploration. The goal is not only to run models, but to understand why they work, when they fail, and how to explain them clearly.
+:::
+
+The book includes:
+
+- rigorous mathematical derivations using $\LaTeX$ notation;
+- interactive Plotly modules for conceptual exploration;
+- Python labs for simulation, implementation, and applied modeling;
+- AI-assisted learning prompts for checking assumptions, deriving formulas, debugging code, and comparing models;
+- project and paper-reading components for graduate-level independent work.
+
+Time series, NLP, RNNs, transformers, and sequence foundation models are intentionally reserved for a separate project. This book focuses on advanced statistical learning, probabilistic ML, kernel methods, latent-variable models, sampling, Gaussian processes, TDA, graphical models, RL foundations, and causal evaluation.
+
+## Interactive system check
+
+The plot below verifies that Plotly is loaded once from the global header and that the shared `ML2.safePlot(...)` helper is available. The modebar should appear in the upper-right corner of the plot, allowing zoom, pan, autoscale, reset, and image export.
+
+::: {.interactive-card}
+<div id="index-book-map" class="plotly-demo"></div>
+:::
+
+<script>
+(function () {
+  function drawIndexBookMap() {
+    if (!window.ML2 || !window.ML2.safePlot) {
+      var el = document.getElementById("index-book-map");
+      if (el) el.innerHTML = "<p><em>Interactive system check could not run because ML2.safePlot was not found. Check assets/includes/in_header.html.</em></p>";
+      return;
+    }
+
+    var rows = [
+      { part: "Foundations", chapters: 3, description: "risk, bias-variance, complexity" },
+      { part: "GLM/GAM", chapters: 6, description: "OLS, GLM, Poisson, splines, GAM, smoothing" },
+      { part: "Bayesian", chapters: 4, description: "Bayes, regression, Monte Carlo, MCMC" },
+      { part: "Kernels/GPs", chapters: 3, description: "RKHS, kernel methods, Gaussian processes" },
+      { part: "Latent/Geometry", chapters: 3, description: "PCA, PPCA, FA, ICA, kernel PCA, manifolds" },
+      { part: "Modern extensions", chapters: 4, description: "TDA, graphical models, MDP/RL, causal inference" },
+      { part: "Project", chapters: 1, description: "capstone project studio" }
+    ];
+
+    ML2.safePlot(
+      "index-book-map",
+      [{
+        x: rows.map(function (r) { return r.part; }),
+        y: rows.map(function (r) { return r.chapters; }),
+        text: rows.map(function (r) { return r.description; }),
+        type: "bar",
+        name: "chapters",
+        hovertemplate: "<b>%{x}</b><br>Chapters: %{y}<br>%{text}<extra></extra>"
+      }],
+      {
+        title: "Book structure by thematic part",
+        xaxis: { title: "part" },
+        yaxis: { title: "number of chapters", dtick: 1 }
+      }
+    );
+  }
+
+  if (window.ML2 && window.ML2.onReady) {
+    window.ML2.onReady(drawIndexBookMap);
+  } else if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", drawIndexBookMap, { once: true });
+  } else {
+    drawIndexBookMap();
+  }
+})();
+</script>
+
+## Learning objectives
+
+By the end of the book, students should be able to:
+
+1. derive and interpret risk, empirical risk, regularization, effective degrees of freedom, and model-selection criteria;
+2. construct and diagnose GLMs, count models, splines, GAMs, and kernel smoothers;
+3. explain Bayesian inference, posterior prediction, Bayesian regression, model evidence, Monte Carlo, and MCMC;
+4. use RKHS theory, kernel ridge regression, kernel classification, and Gaussian-process regression;
+5. compare PCA, LDA, PPCA, factor analysis, ICA, kernel PCA, and manifold-learning methods;
+6. transform geometric, topological, graphical, reinforcement-learning, and causal ideas into ML-ready features or decisions;
+7. use AI tools responsibly for derivation checking, code debugging, project planning, and report writing.
+
+## Chapter roadmap
+
+| Part | Chapters | Main mathematical objects | Python and interactive focus |
+|---|---:|---|---|
+| Foundations | 1--3 | risk, Bayes rules, bias-variance, degrees of freedom, VC dimension | simulations, train/test curves, ridge df |
+| GLM/GAM and smoothing | 4--9 | likelihood, exponential families, splines, smoother matrices | diagnostics, GLMs, Poisson models, splines, GAMs, kernels |
+| Bayesian and sampling | 10--13 | posterior distributions, MAP, evidence, LLN, Markov chains | Bayesian updating, regression, Monte Carlo, MCMC |
+| Kernels and GPs | 14--16 | Hilbert spaces, RKHS, Gram matrices, Gaussian conditioning | kernel ridge, kernel classification, GP regression |
+| Latent variables and geometry | 17--19 | SVD, covariance, latent factors, feature-space PCA | PCA/LDA, PPCA, FA, ICA, kernel PCA, manifolds |
+| Modern extensions | 20--23 | homology, graphs, Bellman equations, causal effects | TDA, graphical inference, MDPs, A/B testing |
+| Project studio | 24 | empirical risk, ablations, uncertainty, reproducibility | capstone workflow and paper reading |
+
+## Chapters and labs
+
+The book has 24 chapters. Each chapter has a matching Python lab notebook.
+
+::: {.lab-box}
+For self-study, read the chapter first, run the matching lab, then use the AI-assisted prompts to test your understanding and repair gaps in derivations or code.
+:::
+
+| # | Chapter | Lab |
+|---:|---|---|
+| 1 | [Advanced Statistical Learning](chapters/chapter-01-advanced-statistical-learning.qmd) | [Lab 1](labs/lab-01-advanced-statistical-learning.ipynb) |
+| 2 | [Bias, Variance, and the Curse of Dimensionality](chapters/chapter-02-bias-variance-curse-dimensionality.qmd) | [Lab 2](labs/lab-02-bias-variance-curse-dimensionality.ipynb) |
+| 3 | [Model Complexity and Generalization](chapters/chapter-03-model-complexity-generalization.qmd) | [Lab 3](labs/lab-03-model-complexity-generalization.ipynb) |
+| 4 | [OLS Assumptions and Diagnostics](chapters/chapter-04-ols-assumptions-diagnostics.qmd) | [Lab 4](labs/lab-04-ols-assumptions-diagnostics.ipynb) |
+| 5 | [Exponential Families and GLMs](chapters/chapter-05-exponential-families-glms.qmd) | [Lab 5](labs/lab-05-exponential-families-glms.ipynb) |
+| 6 | [Poisson and Count Models](chapters/chapter-06-poisson-count-models.qmd) | [Lab 6](labs/lab-06-poisson-count-models.ipynb) |
+| 7 | [Splines and Regularization](chapters/chapter-07-splines-regularization.qmd) | [Lab 7](labs/lab-07-splines-regularization.ipynb) |
+| 8 | [Generalized Additive Models](chapters/chapter-08-generalized-additive-models.qmd) | [Lab 8](labs/lab-08-generalized-additive-models.ipynb) |
+| 9 | [Kernel Smoothing and Local Regression](chapters/chapter-09-kernel-smoothing-local-regression.qmd) | [Lab 9](labs/lab-09-kernel-smoothing-local-regression.ipynb) |
+| 10 | [Bayesian Thinking](chapters/chapter-10-bayesian-thinking.qmd) | [Lab 10](labs/lab-10-bayesian-thinking.ipynb) |
+| 11 | [Bayesian Regression and Model Selection](chapters/chapter-11-bayesian-regression-model-selection.qmd) | [Lab 11](labs/lab-11-bayesian-regression-model-selection.ipynb) |
+| 12 | [Monte Carlo Methods](chapters/chapter-12-monte-carlo-methods.qmd) | [Lab 12](labs/lab-12-monte-carlo-methods.ipynb) |
+| 13 | [Markov Chain Monte Carlo](chapters/chapter-13-markov-chain-monte-carlo.qmd) | [Lab 13](labs/lab-13-markov-chain-monte-carlo.ipynb) |
+| 14 | [Reproducing Kernel Hilbert Spaces](chapters/chapter-14-rkhs.qmd) | [Lab 14](labs/lab-14-rkhs.ipynb) |
+| 15 | [Kernel Methods for Regression and Classification](chapters/chapter-15-kernel-methods-regression-classification.qmd) | [Lab 15](labs/lab-15-kernel-methods-regression-classification.ipynb) |
+| 16 | [Gaussian Processes](chapters/chapter-16-gaussian-processes.qmd) | [Lab 16](labs/lab-16-gaussian-processes.ipynb) |
+| 17 | [PCA, LDA, and SVD](chapters/chapter-17-pca-lda-svd.qmd) | [Lab 17](labs/lab-17-pca-lda-svd.ipynb) |
+| 18 | [PPCA, Factor Analysis, and ICA](chapters/chapter-18-ppca-factor-analysis-ica.qmd) | [Lab 18](labs/lab-18-ppca-factor-analysis-ica.ipynb) |
+| 19 | [Kernel PCA and Manifold Learning](chapters/chapter-19-kernel-pca-manifold-learning.qmd) | [Lab 19](labs/lab-19-kernel-pca-manifold-learning.ipynb) |
+| 20 | [Topological Data Analysis](chapters/chapter-20-topological-data-analysis.qmd) | [Lab 20](labs/lab-20-topological-data-analysis.ipynb) |
+| 21 | [Graphical Models](chapters/chapter-21-graphical-models.qmd) | [Lab 21](labs/lab-21-graphical-models.ipynb) |
+| 22 | [MDPs and Reinforcement Learning Foundations](chapters/chapter-22-mdp-rl-foundations.qmd) | [Lab 22](labs/lab-22-mdp-rl-foundations.ipynb) |
+| 23 | [Causal Inference and A/B Testing](chapters/chapter-23-causal-inference-ab-testing.qmd) | [Lab 23](labs/lab-23-causal-inference-ab-testing.ipynb) |
+| 24 | [Project Studio](chapters/chapter-24-project-studio.qmd) | [Lab 24](labs/lab-24-project-studio.ipynb) |
+
+## Mathematical spine of the course
+
+Many chapters can be viewed as variations of one central question:
+
+> What structure should we impose on $f$, $P$, or the representation of $X$ so that learning from finite data becomes stable, interpretable, and useful?
+
+The answer changes by chapter:
+
+| Method family | Structure imposed |
+|---|---|
+| Linear and generalized linear models | linear predictors and exponential-family likelihoods |
+| Splines, GAMs, and kernel smoothers | smoothness, locality, and additive decomposability |
+| Bayesian models | prior distributions and posterior uncertainty |
+| Monte Carlo and MCMC | random approximation to expectations and posteriors |
+| Kernel methods and RKHS | inner products in implicit feature spaces |
+| Gaussian processes | distributions over functions controlled by covariance kernels |
+| Latent-variable methods | low-dimensional hidden structure behind high-dimensional observations |
+| TDA and graphical models | topology, conditional independence, and structural invariants |
+| RL and causal inference | decision dynamics, interventions, and treatment effects |
+
+## AI-assisted learning component
+
+::: {.ai-box}
+AI tools should be used as a mathematical and computational assistant, not as a replacement for reasoning. Every chapter includes prompts for derivation checking, assumption testing, code debugging, and project planning.
+:::
+
+A useful workflow is:
+
+1. derive the result yourself;
+2. ask AI to identify missing assumptions or hidden steps;
+3. verify the derivation by simulation or code;
+4. explain the result in your own words;
+5. connect it to a model comparison or project decision.
+
+Example prompt:
+
+> I derived the ridge effective degrees of freedom as $\operatorname{tr}(X(X^TX+\lambda I)^{-1}X^T)$. Check my derivation using the SVD of $X$, identify any missing assumptions, and explain how the result changes as $\lambda\to 0$ and $\lambda\to\infty$.
+
+## Building the book
+
+From the project root, run:
+
+```bash
+quarto render
+```
+
+For live preview, run:
+
+```bash
+quarto preview
+```
+
+For a clean rebuild:
+
+```bash
+rm -rf _book .quarto
+quarto render --no-cache
+```
+
+Plotly.js is loaded **exactly once** in `assets/includes/in_header.html`. Individual chapters should not add another Plotly `<script>` tag. The shared interactive functions live in `assets/ts-interactives.js` and are embedded through the global header so that root pages, chapter pages, Quarto preview, and GitHub Pages use the same interactive system.
+
+## Software environment
+
+The Python labs use the scientific Python stack:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+or, with conda:
+
+```bash
+conda env create -f environment.yml
+conda activate advanced-ml-slt2
+```
+
+## Project expectation
+
+The final project should include:
+
+- a clear modeling question;
+- at least one simple baseline;
+- one advanced method from this book;
+- a reproducible train/validation/test or resampling protocol;
+- mathematical explanation of the method;
+- uncertainty, sensitivity, or ablation analysis;
+- a short paper-style report and presentation.
+
+See [Chapter 24: Project Studio](chapters/chapter-24-project-studio.qmd) for the full project workflow and rubric.

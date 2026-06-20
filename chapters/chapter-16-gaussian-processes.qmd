@@ -1,0 +1,1009 @@
+---
+title: "Chapter 16. Gaussian Processes"
+---
+
+::: {.hero-box}
+**Part:** Kernel Methods and Gaussian Processes  
+**Chapter goal:** A Gaussian process is a probability distribution over functions. This chapter develops the multivariate Gaussian tools, covariance kernels, posterior conditioning formulas, marginal likelihood, numerical implementation, and uncertainty-aware learning ideas needed to use Gaussian processes for modern machine learning.
+:::
+
+## Learning objectives
+
+After studying this chapter, students should be able to:
+
+1. Explain why a Gaussian process can be viewed as an infinite-dimensional extension of a multivariate Gaussian distribution.
+2. Use marginalization and conditioning formulas for partitioned Gaussian random vectors.
+3. Define a Gaussian process through a mean function $m(x)$ and covariance kernel $K(x,z)$.
+4. Draw prior samples from a Gaussian process and interpret the role of the covariance kernel.
+5. Derive the posterior mean and covariance formulas for Gaussian process regression.
+6. Interpret posterior uncertainty, predictive intervals, and noise variance.
+7. Use the log marginal likelihood to tune kernel hyperparameters.
+8. Explain the connection among Gaussian processes, Bayesian linear regression, kernel ridge regression, and RKHS methods.
+9. Implement Gaussian process regression from scratch using Cholesky decomposition.
+10. Use AI tools responsibly to check matrix formulas, diagnose numerical problems, and design experiments for uncertainty-aware learning.
+
+::: {.note}
+Your Gaussian-process notes begin with single-variable and multivariate Gaussian distributions, covariance matrices, Mahalanobis distance, marginalization, conditioning, and then Gaussian processes. This chapter follows that route: first understand finite Gaussian vectors, then use them to define a probability model for functions.
+:::
+
+## 16.1 Why Gaussian processes?
+
+Many learning algorithms return a single fitted function
+$$
+\hat f: \mathcal X \to \mathbb R.
+$$
+For prediction, this may be enough. For scientific inference, active learning, Bayesian optimization, and safety-critical modeling, we also want uncertainty:
+
+- Where is the model confident?
+- Where is it extrapolating?
+- Which new observation would be most informative?
+- How do modeling assumptions control smoothness?
+
+A **Gaussian process** answers these questions by placing a prior distribution on the unknown function $f$ itself. Instead of assuming that $f$ is fixed but unknown, we model
+$$
+f \sim \mathcal{GP}(m,K),
+$$
+where $m$ is a mean function and $K$ is a covariance kernel.
+
+The notation means that for any finite collection of input points
+$$
+x_1,\ldots,x_n,
+$$
+the vector of function values
+$$
+\begin{bmatrix}
+f(x_1)\\
+\vdots\\
+f(x_n)
+\end{bmatrix}
+$$
+has a multivariate Gaussian distribution.
+
+::: {.theory-box}
+**Finite-dimensional definition of a Gaussian process.** A random function $f$ is a Gaussian process with mean function $m$ and covariance kernel $K$ if, for every finite set $x_1,\ldots,x_n$, 
+$$
+(f(x_1),\ldots,f(x_n))^T
+\sim
+N(m_X,K_{XX}),
+$$
+where
+$$
+(m_X)_i=m(x_i),
+\qquad
+(K_{XX})_{ij}=K(x_i,x_j).
+$$
+:::
+
+This definition is powerful because machine learning uses finite data. We never observe all function values. We observe a finite training set, then predict at a finite test set. Gaussian processes reduce the infinite-dimensional problem to repeated finite-dimensional Gaussian conditioning.
+
+## 16.2 Review: the multivariate Gaussian distribution
+
+Let
+$$
+X\in\mathbb R^d
+$$
+be a multivariate Gaussian random vector:
+$$
+X\sim N(\mu,\Sigma).
+$$
+The density is
+$$
+p(x\mid \mu,\Sigma)
+=
+\frac{1}{(2\pi)^{d/2}|\Sigma|^{1/2}}
+\exp\left\{-\frac12(x-\mu)^T\Sigma^{-1}(x-\mu)\right\}.
+$$
+
+The covariance matrix $\Sigma$ is symmetric positive semidefinite. If $\Sigma$ is positive definite, the density is nondegenerate. The quadratic term
+$$
+(x-\mu)^T\Sigma^{-1}(x-\mu)
+$$
+is the squared Mahalanobis distance from $x$ to $\mu$.
+
+::: {.theory-box}
+**Geometry of covariance.** The eigenvectors of $\Sigma$ describe principal directions of variation. The eigenvalues describe how much variation occurs along those directions. Strong correlation produces tilted elliptical contours.
+:::
+
+For Gaussian processes, the covariance matrix is not chosen directly. It is induced by a kernel evaluated on input points:
+$$
+\Sigma_{ij}=K(x_i,x_j).
+$$
+Thus, kernel choice controls the geometry of finite Gaussian distributions over function values.
+
+## 16.3 Marginalization and conditioning
+
+Partition a Gaussian vector as
+$$
+\begin{bmatrix}
+X_1\\ X_2
+\end{bmatrix}
+\sim
+N\left(
+\begin{bmatrix}
+\mu_1\\ \mu_2
+\end{bmatrix},
+\begin{bmatrix}
+\Sigma_{11} & \Sigma_{12}\\
+\Sigma_{21} & \Sigma_{22}
+\end{bmatrix}
+\right).
+$$
+
+The marginal distribution is simple:
+$$
+X_1\sim N(\mu_1,\Sigma_{11}),
+\qquad
+X_2\sim N(\mu_2,\Sigma_{22}).
+$$
+
+The conditional distribution is also Gaussian:
+$$
+X_2\mid X_1=x_1
+\sim
+N(\mu_{2\mid 1},\Sigma_{2\mid 1}),
+$$
+where
+$$
+\mu_{2\mid 1}
+=
+\mu_2+
+\Sigma_{21}\Sigma_{11}^{-1}(x_1-\mu_1),
+$$
+and
+$$
+\Sigma_{2\mid 1}
+=
+\Sigma_{22}-\Sigma_{21}\Sigma_{11}^{-1}\Sigma_{12}.
+$$
+
+This formula is the engine of Gaussian process regression. The observed training outputs play the role of $X_1$, and the unobserved test function values play the role of $X_2$.
+
+::: {.note}
+The conditional mean is an affine function of the observed value $x_1$. The conditional covariance does not depend on the realized value $x_1$; it depends only on the covariance blocks. This is why GP uncertainty depends on where the data are located, not on the observed response values themselves, for fixed hyperparameters.
+:::
+
+### Example: conditioning a bivariate Gaussian
+
+Suppose
+$$
+\begin{bmatrix}X_1\\X_2\end{bmatrix}
+\sim
+N\left(
+\begin{bmatrix}0\\0\end{bmatrix},
+\begin{bmatrix}1 & \rho\\ \rho & 1\end{bmatrix}
+\right).
+$$
+Then
+$$
+X_2\mid X_1=x_1
+\sim
+N(\rho x_1, 1-\rho^2).
+$$
+When $|\rho|$ is close to $1$, observing $X_1$ sharply reduces uncertainty about $X_2$. When $\rho=0$, observing $X_1$ gives no information about $X_2$.
+
+This is the same idea behind GP regression: if $K(x,z)$ is large, observing $f(x)$ tells us a lot about $f(z)$.
+
+## 16.4 From Bayesian linear regression to Gaussian processes
+
+Consider Bayesian linear regression with feature map $\phi(x)\in\mathbb R^p$:
+$$
+f(x)=w^T\phi(x),
+\qquad
+w\sim N(0,\Sigma_w).
+$$
+Then for any two inputs $x$ and $z$,
+$$
+\operatorname{Cov}(f(x),f(z))
+=
+\operatorname{Cov}(w^T\phi(x),w^T\phi(z))
+=
+\phi(x)^T\Sigma_w\phi(z).
+$$
+Define
+$$
+K(x,z)=\phi(x)^T\Sigma_w\phi(z).
+$$
+Then the function values have a joint Gaussian distribution. This gives a Gaussian process prior.
+
+::: {.theory-box}
+**GP as infinite Bayesian linear regression.** A Gaussian process can be understood as Bayesian linear regression with possibly infinitely many features. The covariance kernel computes the inner product in that feature space without explicitly constructing all features.
+:::
+
+If $\Sigma_w=I$, then
+$$
+K(x,z)=\phi(x)^T\phi(z),
+$$
+which is exactly the kernel method viewpoint from Chapters 14 and 15.
+
+## 16.5 Mean functions and covariance kernels
+
+A Gaussian process is written
+$$
+f\sim \mathcal{GP}(m,K),
+$$
+where
+$$
+m(x)=\mathbb E[f(x)]
+$$
+and
+$$
+K(x,z)=\operatorname{Cov}(f(x),f(z)).
+$$
+
+Most introductory GP regression examples use $m(x)=0$. This does not mean the posterior mean will be zero. It means that before observing data, positive and negative functions are equally plausible. The data update the distribution.
+
+Common covariance kernels include the following.
+
+### Squared exponential / Gaussian RBF kernel
+
+$$
+K(x,z)=\sigma_f^2\exp\left(-\frac{\|x-z\|^2}{2\ell^2}\right).
+$$
+
+Here $\ell$ is the length scale and $\sigma_f^2$ is the signal variance.
+
+- Small $\ell$: rapidly varying functions.
+- Large $\ell$: slowly varying functions.
+- Large $\sigma_f^2$: larger prior amplitude.
+
+### Matérn kernels
+
+Matérn kernels form a family indexed by a smoothness parameter $\nu$. Common cases include $\nu=1/2,3/2,5/2$.
+
+For $r=\|x-z\|$, the Matérn $3/2$ kernel is
+$$
+K(r)=\sigma_f^2\left(1+\frac{\sqrt{3}r}{\ell}\right)
+\exp\left(-\frac{\sqrt{3}r}{\ell}\right).
+$$
+
+The Matérn $5/2$ kernel is
+$$
+K(r)=\sigma_f^2\left(1+\frac{\sqrt{5}r}{\ell}+\frac{5r^2}{3\ell^2}\right)
+\exp\left(-\frac{\sqrt{5}r}{\ell}\right).
+$$
+
+Matérn kernels often model rougher functions than the squared exponential kernel.
+
+### Periodic kernel
+
+For periodic structure with period $p$,
+$$
+K(x,z)=\sigma_f^2
+\exp\left(-\frac{2\sin^2(\pi |x-z|/p)}{\ell^2}\right).
+$$
+
+This kernel encodes the belief that function values repeat every $p$ units.
+
+### Linear kernel
+
+$$
+K(x,z)=\sigma_b^2+\sigma_w^2xz.
+$$
+
+This kernel produces random linear functions. It is useful when we want GP language but linear behavior.
+
+### Kernel composition
+
+If $K_1$ and $K_2$ are valid kernels, then
+$$
+K_1+K_2
+$$
+and
+$$
+K_1K_2
+$$
+are also valid kernels. This gives a modeling language.
+
+For example,
+$$
+K = K_{\text{linear}} + K_{\text{periodic}} + K_{\text{RBF}}
+$$
+can represent trend, periodicity, and smooth residual variation.
+
+## 16.6 Interactive module: Gaussian process prior samples
+
+The next module shows sample functions from different covariance assumptions. Before observing data, a GP prior is a distribution over possible functions.
+
+::: {.interactive-card}
+### Interactive 16.1: GP prior samples
+
+<div class="control-row">
+<label for="ch16-prior-kernel">Kernel:</label>
+<select id="ch16-prior-kernel">
+  <option value="rbf">Squared exponential / RBF</option>
+  <option value="periodic">Periodic</option>
+  <option value="linear">Linear</option>
+</select>
+
+<label for="ch16-prior-ell">Length scale:</label>
+<input id="ch16-prior-ell" type="range" min="0.25" max="3.00" step="0.05" value="1.00">
+<span id="ch16-prior-ell-value">1.00</span>
+
+<label for="ch16-prior-var">Signal scale:</label>
+<input id="ch16-prior-var" type="range" min="0.30" max="2.50" step="0.05" value="1.00">
+<span id="ch16-prior-var-value">1.00</span>
+</div>
+
+<div id="ch16-prior-plot" class="plotly-demo"></div>
+<p id="ch16-prior-summary" class="caption"></p>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh16PriorSamples({
+    plotId: "ch16-prior-plot",
+    kernelId: "ch16-prior-kernel",
+    ellId: "ch16-prior-ell",
+    ellValueId: "ch16-prior-ell-value",
+    varId: "ch16-prior-var",
+    varValueId: "ch16-prior-var-value",
+    summaryId: "ch16-prior-summary"
+  });
+});
+</script>
+:::
+
+## 16.7 Gaussian process regression model
+
+Suppose we observe training data
+$$
+\mathcal D=\{(x_i,y_i)\}_{i=1}^n.
+$$
+The standard GP regression model is
+$$
+f\sim \mathcal{GP}(m,K),
+$$
+and
+$$
+y_i=f(x_i)+\varepsilon_i,
+\qquad
+\varepsilon_i\overset{iid}{\sim}N(0,\sigma_n^2).
+$$
+Let
+$$
+X=(x_1,\ldots,x_n),
+\qquad
+X_*=(x_1^*,\ldots,x_m^*)
+$$
+be training and test inputs. Define
+$$
+K_{XX}=K(X,X),
+\qquad
+K_{X_*X}=K(X_*,X),
+\qquad
+K_{X_*X_*}=K(X_*,X_*).
+$$
+Because observations contain noise,
+$$
+y\sim N(m_X,K_{XX}+\sigma_n^2I).
+$$
+The joint distribution of the observed training outputs and the test function values is
+$$
+\begin{bmatrix}
+y\\ f_*
+\end{bmatrix}
+\sim
+N\left(
+\begin{bmatrix}
+m_X\\ m_*
+\end{bmatrix},
+\begin{bmatrix}
+K_{XX}+\sigma_n^2I & K_{XX_*}\\
+K_{X_*X} & K_{X_*X_*}
+\end{bmatrix}
+\right).
+$$
+Conditioning gives
+$$
+f_*\mid X,y,X_*
+\sim
+N(\mu_*,\Sigma_*),
+$$
+where
+$$
+\mu_*
+=
+m_*+K_{X_*X}(K_{XX}+\sigma_n^2I)^{-1}(y-m_X),
+$$
+and
+$$
+\Sigma_*
+=
+K_{X_*X_*}
+-
+K_{X_*X}(K_{XX}+\sigma_n^2I)^{-1}K_{XX_*}.
+$$
+
+If we want the predictive distribution for a noisy future response $y_*$, then
+$$
+y_*\mid X,y,X_*
+\sim
+N(\mu_*,\Sigma_*+\sigma_n^2I).
+$$
+
+::: {.theory-box}
+**Posterior mean and uncertainty.** The posterior mean is a kernel-weighted combination of observed responses. The posterior covariance shrinks near training inputs and remains large far away from data.
+:::
+
+## 16.8 The posterior mean as a kernel expansion
+
+For zero mean, define
+$$
+\alpha=(K_{XX}+\sigma_n^2I)^{-1}y.
+$$
+Then the posterior mean at a new input $x$ is
+$$
+\mu(x)=k_x^T\alpha
+=
+\sum_{i=1}^n\alpha_iK(x_i,x),
+$$
+where
+$$
+k_x=(K(x_1,x),\ldots,K(x_n,x))^T.
+$$
+
+Thus, the GP posterior mean lies in the span of kernel sections centered at the training points. This is the same representer-theorem structure seen in RKHS learning:
+$$
+\hat f(x)=\sum_{i=1}^n\alpha_iK(x_i,x).
+$$
+
+The difference is interpretive. Kernel ridge regression gives a regularized point estimate. Gaussian process regression gives a full posterior distribution.
+
+## 16.9 Interactive module: GP posterior regression
+
+The next module shows how training data update a GP prior. The shaded band approximates a $95\%$ credible band for the latent function.
+
+::: {.interactive-card}
+### Interactive 16.2: Posterior mean and credible band
+
+<div class="control-row">
+<label for="ch16-post-ell">Length scale:</label>
+<input id="ch16-post-ell" type="range" min="0.20" max="2.50" step="0.05" value="0.80">
+<span id="ch16-post-ell-value">0.80</span>
+
+<label for="ch16-post-noise">Noise standard deviation:</label>
+<input id="ch16-post-noise" type="range" min="0.02" max="0.80" step="0.02" value="0.15">
+<span id="ch16-post-noise-value">0.15</span>
+
+<label for="ch16-post-n">Training points:</label>
+<input id="ch16-post-n" type="range" min="3" max="14" step="1" value="7">
+<span id="ch16-post-n-value">7</span>
+</div>
+
+<div id="ch16-post-plot" class="plotly-demo"></div>
+<p id="ch16-post-summary" class="caption"></p>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh16Posterior({
+    plotId: "ch16-post-plot",
+    ellId: "ch16-post-ell",
+    ellValueId: "ch16-post-ell-value",
+    noiseId: "ch16-post-noise",
+    noiseValueId: "ch16-post-noise-value",
+    nId: "ch16-post-n",
+    nValueId: "ch16-post-n-value",
+    summaryId: "ch16-post-summary"
+  });
+});
+</script>
+:::
+
+## 16.10 Noise, interpolation, and extrapolation
+
+The noise parameter $\sigma_n$ controls how closely the posterior mean follows the training data.
+
+- If $\sigma_n^2$ is very small, the posterior mean nearly interpolates the observations.
+- If $\sigma_n^2$ is large, the posterior mean smooths more aggressively.
+- Posterior uncertainty is small near many closely spaced observations.
+- Posterior uncertainty is large far from observed inputs.
+
+There are two kinds of uncertainty:
+
+1. **Latent function uncertainty:** uncertainty about $f(x)$.
+2. **Predictive response uncertainty:** uncertainty about a new noisy response $y=f(x)+\varepsilon$.
+
+The predictive response variance adds observation noise:
+$$
+\operatorname{Var}(y_*\mid \mathcal D)
+=
+\operatorname{Var}(f_*\mid \mathcal D)+\sigma_n^2.
+$$
+
+::: {.warning}
+A GP credible band is conditional on the chosen kernel and hyperparameters. It is not a universal guarantee. If the kernel assumption is badly wrong, the uncertainty can be misleading.
+:::
+
+## 16.11 Log marginal likelihood
+
+The GP model implies a probability distribution for the observed response vector:
+$$
+y\mid X,\theta
+\sim
+N(m_X,K_\theta(X,X)+\sigma_n^2I),
+$$
+where $\theta$ denotes kernel hyperparameters such as $\ell$, $\sigma_f$, and $\sigma_n$.
+
+The log marginal likelihood is
+$$
+\log p(y\mid X,\theta)
+=
+-
+\frac12(y-m_X)^TK_y^{-1}(y-m_X)
+-
+\frac12\log |K_y|
+-
+\frac n2\log(2\pi),
+$$
+where
+$$
+K_y=K_\theta(X,X)+\sigma_n^2I.
+$$
+
+The three terms have different roles:
+
+1. **Data-fit term**
+   $$
+   -\frac12(y-m_X)^TK_y^{-1}(y-m_X).
+   $$
+   This rewards models that explain the observed data.
+
+2. **Complexity penalty**
+   $$
+   -\frac12\log |K_y|.
+   $$
+   This penalizes covariance structures that make the data too flexible or too diffuse.
+
+3. **Normalization constant**
+   $$
+   -\frac n2\log(2\pi).
+   $$
+
+::: {.theory-box}
+**Automatic Occam penalty.** The marginal likelihood balances fit and complexity. Hyperparameters that fit the data too closely may not maximize evidence because the determinant term penalizes overly flexible explanations.
+:::
+
+## 16.12 Interactive module: marginal likelihood and length scale
+
+This module plots the log marginal likelihood as a function of the length scale $\ell$. The maximum gives an evidence-based hyperparameter choice.
+
+::: {.interactive-card}
+### Interactive 16.3: Evidence-based length-scale selection
+
+<div class="control-row">
+<label for="ch16-lml-noise">Assumed noise standard deviation:</label>
+<input id="ch16-lml-noise" type="range" min="0.03" max="0.70" step="0.01" value="0.15">
+<span id="ch16-lml-noise-value">0.15</span>
+
+<label for="ch16-lml-signal">Signal scale:</label>
+<input id="ch16-lml-signal" type="range" min="0.30" max="2.50" step="0.05" value="1.00">
+<span id="ch16-lml-signal-value">1.00</span>
+</div>
+
+<div id="ch16-lml-plot" class="plotly-demo"></div>
+<p id="ch16-lml-summary" class="caption"></p>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh16MarginalLikelihood({
+    plotId: "ch16-lml-plot",
+    noiseId: "ch16-lml-noise",
+    noiseValueId: "ch16-lml-noise-value",
+    signalId: "ch16-lml-signal",
+    signalValueId: "ch16-lml-signal-value",
+    summaryId: "ch16-lml-summary"
+  });
+});
+</script>
+:::
+
+## 16.13 Numerical implementation
+
+A direct implementation might compute
+$$
+(K_y)^{-1}y.
+$$
+In numerical linear algebra, it is usually better not to explicitly invert the matrix. Instead, use a Cholesky factorization.
+
+Let
+$$
+K_y=LL^T,
+$$
+where $L$ is lower triangular. Then solve
+$$
+Lv=y,
+\qquad
+L^T\alpha=v.
+$$
+Thus
+$$
+\alpha=K_y^{-1}y
+$$
+without forming $K_y^{-1}$.
+
+The log determinant is also simple:
+$$
+\log |K_y|=2\sum_{i=1}^n\log L_{ii}.
+$$
+
+::: {.lab-box}
+**Implementation rule.** Use Cholesky solves, not matrix inverse. Add a small jitter term
+$$
+\epsilon I
+$$
+when necessary for numerical stability.
+:::
+
+The main computational cost of exact GP regression is
+$$
+O(n^3)
+$$
+for the Cholesky factorization of the $n\times n$ covariance matrix. Prediction at $m$ test points requires computing cross-kernel matrices and solving triangular systems.
+
+For large datasets, common approximations include:
+
+- inducing-point methods,
+- sparse variational Gaussian processes,
+- structured kernel interpolation,
+- random Fourier features,
+- local Gaussian processes,
+- scalable kernel ridge approximations.
+
+## 16.14 Python example: GP regression from scratch
+
+```{python}
+#| label: gp-from-scratch
+#| fig-cap: "Gaussian process regression from scratch using NumPy."
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7)
+
+def f_true(x):
+    return np.sin(1.5 * x) + 0.25 * np.cos(4 * x)
+
+def rbf_kernel(x, z, length_scale=0.8, signal=1.0):
+    x = np.asarray(x).reshape(-1, 1)
+    z = np.asarray(z).reshape(1, -1)
+    sqdist = (x - z) ** 2
+    return signal**2 * np.exp(-0.5 * sqdist / length_scale**2)
+
+# Training data
+X_train = np.linspace(-3, 3, 10)
+y_train = f_true(X_train) + 0.15 * rng.normal(size=len(X_train))
+
+# Test grid
+X_test = np.linspace(-4, 4, 300)
+
+ell = 0.75
+sigma_f = 1.0
+sigma_n = 0.15
+jitter = 1e-8
+
+K = rbf_kernel(X_train, X_train, ell, sigma_f)
+K_y = K + (sigma_n**2 + jitter) * np.eye(len(X_train))
+K_s = rbf_kernel(X_train, X_test, ell, sigma_f)
+K_ss = rbf_kernel(X_test, X_test, ell, sigma_f)
+
+L = np.linalg.cholesky(K_y)
+alpha = np.linalg.solve(L.T, np.linalg.solve(L, y_train))
+
+posterior_mean = K_s.T @ alpha
+v = np.linalg.solve(L, K_s)
+posterior_cov = K_ss - v.T @ v
+posterior_sd = np.sqrt(np.maximum(np.diag(posterior_cov), 0))
+
+plt.figure(figsize=(8, 4.5))
+plt.plot(X_test, f_true(X_test), label="true function", linestyle="--")
+plt.plot(X_test, posterior_mean, label="GP posterior mean")
+plt.fill_between(
+    X_test,
+    posterior_mean - 1.96 * posterior_sd,
+    posterior_mean + 1.96 * posterior_sd,
+    alpha=0.25,
+    label="95% latent credible band"
+)
+plt.scatter(X_train, y_train, label="observations")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.show()
+```
+
+The posterior mean is smooth because the RBF kernel encodes smoothness. The credible band is narrow near observations and wider in extrapolation regions.
+
+## 16.15 Python example: log marginal likelihood
+
+```{python}
+#| label: gp-log-marginal-likelihood
+#| fig-cap: "Log marginal likelihood as a function of length scale."
+def gp_log_marginal_likelihood(X, y, length_scale, signal=1.0, noise=0.15):
+    n = len(X)
+    K = rbf_kernel(X, X, length_scale, signal)
+    K_y = K + (noise**2 + 1e-8) * np.eye(n)
+    L = np.linalg.cholesky(K_y)
+    alpha = np.linalg.solve(L.T, np.linalg.solve(L, y))
+    data_fit = -0.5 * y @ alpha
+    log_det = -np.sum(np.log(np.diag(L)))
+    constant = -0.5 * n * np.log(2 * np.pi)
+    return data_fit + log_det + constant
+
+length_grid = np.linspace(0.15, 3.0, 160)
+lml = np.array([
+    gp_log_marginal_likelihood(X_train, y_train, ell, signal=1.0, noise=0.15)
+    for ell in length_grid
+])
+
+best_ell = length_grid[np.argmax(lml)]
+print("Best length scale:", best_ell)
+
+plt.figure(figsize=(7, 4))
+plt.plot(length_grid, lml)
+plt.axvline(best_ell, linestyle="--", label=f"best ell = {best_ell:.2f}")
+plt.xlabel("length scale")
+plt.ylabel("log marginal likelihood")
+plt.legend()
+plt.show()
+```
+
+## 16.16 Gaussian processes and kernel ridge regression
+
+Kernel ridge regression solves
+$$
+\hat f
+=
+\arg\min_{f\in\mathcal H_K}
+\left\{
+\sum_{i=1}^n(y_i-f(x_i))^2
++
+\lambda\|f\|_{\mathcal H_K}^2
+\right\}.
+$$
+By the representer theorem,
+$$
+\hat f(x)=\sum_{i=1}^n\alpha_iK(x_i,x),
+$$
+where
+$$
+\alpha=(K+\lambda I)^{-1}y.
+$$
+
+The GP posterior mean with zero mean is
+$$
+\mu(x)=k_x^T(K+\sigma_n^2I)^{-1}y.
+$$
+Thus, the GP posterior mean matches kernel ridge regression with
+$$
+\lambda=\sigma_n^2
+$$
+up to scaling conventions.
+
+::: {.theory-box}
+**Same mean, different object.** Kernel ridge regression and GP regression can produce the same fitted mean function. The GP additionally provides posterior covariance and marginal likelihood.
+:::
+
+## 16.17 Active learning and uncertainty sampling
+
+A GP posterior gives a natural measure of uncertainty. If observation cost is high, we may choose the next input point where uncertainty is largest:
+$$
+x_{\text{next}}
+=
+\arg\max_x \operatorname{Var}(f(x)\mid \mathcal D).
+$$
+
+This is not always optimal for prediction or optimization, but it is a useful starting rule. For Bayesian optimization, one uses acquisition functions such as:
+
+- probability of improvement,
+- expected improvement,
+- upper confidence bound,
+- entropy search.
+
+These methods combine posterior mean and posterior uncertainty.
+
+## 16.18 Interactive module: uncertainty-guided sampling
+
+The next module adds training observations one by one. The suggested next point is the location of maximum posterior standard deviation on the grid.
+
+::: {.interactive-card}
+### Interactive 16.4: Active learning with GP uncertainty
+
+<div class="control-row">
+<label for="ch16-active-n">Number of observed points:</label>
+<input id="ch16-active-n" type="range" min="2" max="12" step="1" value="4">
+<span id="ch16-active-n-value">4</span>
+
+<label for="ch16-active-ell">Length scale:</label>
+<input id="ch16-active-ell" type="range" min="0.25" max="2.50" step="0.05" value="0.85">
+<span id="ch16-active-ell-value">0.85</span>
+</div>
+
+<div id="ch16-active-plot" class="plotly-demo"></div>
+<p id="ch16-active-summary" class="caption"></p>
+
+<script>
+ML2.onReady(function() {
+  ML2.renderCh16ActiveLearning({
+    plotId: "ch16-active-plot",
+    nId: "ch16-active-n",
+    nValueId: "ch16-active-n-value",
+    ellId: "ch16-active-ell",
+    ellValueId: "ch16-active-ell-value",
+    summaryId: "ch16-active-summary"
+  });
+});
+</script>
+:::
+
+## 16.19 Gaussian process classification
+
+For regression with Gaussian noise, posterior conditioning remains Gaussian and all formulas are closed form. For binary classification, a common model is
+$$
+y_i\mid f_i\sim \operatorname{Bernoulli}(\sigma(f_i)),
+$$
+where
+$$
+\sigma(t)=\frac{1}{1+e^{-t}}.
+$$
+The prior is still
+$$
+f\sim\mathcal{GP}(0,K),
+$$
+but the likelihood is no longer Gaussian. The posterior
+$$
+p(f\mid y)
+\propto
+p(y\mid f)p(f)
+$$
+is not Gaussian.
+
+Approximate inference methods include:
+
+- Laplace approximation,
+- expectation propagation,
+- variational inference,
+- MCMC over latent function values.
+
+The key idea remains the same: the kernel defines correlated latent function values, and the likelihood maps those latent values to labels.
+
+## 16.20 Model checking and diagnostics
+
+A GP model should be checked like any statistical model.
+
+Useful diagnostics include:
+
+1. **Posterior predictive checks.** Simulate new responses from the posterior predictive distribution and compare them with observed data.
+2. **Residual analysis.** Standardized residuals should look consistent with the assumed noise model.
+3. **Sensitivity to kernels.** Compare RBF, Matérn, periodic, and additive kernels.
+4. **Sensitivity to noise.** If the model learns unrealistically small noise, it may overfit.
+5. **Coverage checks.** Credible intervals should have reasonable empirical coverage on held-out data.
+6. **Extrapolation warnings.** Far from data, the GP reverts to the prior mean.
+
+::: {.warning}
+A GP can look very convincing while extrapolating poorly. Outside the training region, the posterior is dominated by prior assumptions. This is both a strength and a danger.
+:::
+
+## 16.21 Python example: scikit-learn Gaussian process
+
+```{python}
+#| label: sklearn-gp
+#| fig-cap: "Gaussian process regression with scikit-learn."
+from sklearn.gaussian_process import GaussianProcessRegressor
+from sklearn.gaussian_process.kernels import RBF, WhiteKernel, ConstantKernel
+
+kernel = ConstantKernel(1.0, constant_value_bounds=(0.1, 10.0)) * RBF(
+    length_scale=1.0,
+    length_scale_bounds=(0.1, 5.0)
+) + WhiteKernel(noise_level=0.05, noise_level_bounds=(1e-4, 1.0))
+
+gp = GaussianProcessRegressor(
+    kernel=kernel,
+    normalize_y=True,
+    n_restarts_optimizer=5,
+    random_state=0
+)
+
+gp.fit(X_train.reshape(-1, 1), y_train)
+mean_pred, sd_pred = gp.predict(X_test.reshape(-1, 1), return_std=True)
+
+print(gp.kernel_)
+
+plt.figure(figsize=(8, 4.5))
+plt.plot(X_test, mean_pred, label="learned GP mean")
+plt.fill_between(
+    X_test,
+    mean_pred - 1.96 * sd_pred,
+    mean_pred + 1.96 * sd_pred,
+    alpha=0.25,
+    label="95% predictive band"
+)
+plt.scatter(X_train, y_train, label="observations")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.show()
+```
+
+The learned kernel parameters can be interpreted as estimated signal scale, length scale, and noise level.
+
+## 16.22 AI-assisted learning box
+
+::: {.ai-box}
+**Prompt 1: Derivation checker**
+
+I am deriving Gaussian process regression. Starting from the joint Gaussian distribution of $y$ and $f_*$, derive the posterior mean and covariance. Explain the dimensions of every matrix and point out where observation noise enters.
+:::
+
+::: {.ai-box}
+**Prompt 2: Numerical stability assistant**
+
+Here is my GP code. Please check whether I am accidentally using a matrix inverse where I should use Cholesky solves. Also check whether my kernel matrix needs jitter and whether my predictive variance can become slightly negative due to numerical error.
+:::
+
+::: {.ai-box}
+**Prompt 3: Modeling assumptions**
+
+For this dataset description, suggest three possible Gaussian process kernels. For each kernel, explain the prior assumption about smoothness, trend, periodicity, and extrapolation. Then suggest a diagnostic plot to compare the kernels.
+:::
+
+::: {.warning}
+AI tools often produce plausible GP formulas with transposed covariance blocks or missing noise terms. Always check matrix dimensions. A correct formula must have compatible dimensions and a positive semidefinite posterior covariance.
+:::
+
+## 16.23 Exercises
+
+1. **Partitioned Gaussian.** Derive the conditional distribution of $X_2\mid X_1=x_1$ for a partitioned multivariate Gaussian.
+
+2. **Bivariate example.** Let
+   $$
+   (X_1,X_2)^T\sim N(0,\begin{bmatrix}1&\rho\\\rho&1\end{bmatrix}).
+   $$
+   Compute $E[X_2\mid X_1=x]$ and $\operatorname{Var}(X_2\mid X_1=x)$.
+
+3. **Kernel matrix.** For $x_1=-1$, $x_2=0$, $x_3=1$, compute the RBF Gram matrix with $\ell=1$ and $\sigma_f=1$.
+
+4. **Posterior mean.** Starting from
+   $$
+   \begin{bmatrix}y\\f_*\end{bmatrix}
+   $$
+   as a joint Gaussian vector, derive the GP posterior mean.
+
+5. **Posterior covariance.** Explain why the posterior covariance does not depend on the observed values $y$, only on the input locations and hyperparameters.
+
+6. **Kernel ridge connection.** Show that the GP posterior mean has the same algebraic form as kernel ridge regression.
+
+7. **Marginal likelihood.** Write the three terms of the GP log marginal likelihood and explain the role of each.
+
+8. **Numerical implementation.** Explain why one should use Cholesky factorization instead of explicitly computing $K_y^{-1}$.
+
+9. **Kernel design.** Design a kernel for data with a linear trend and a seasonal pattern.
+
+10. **Classification extension.** Explain why GP classification does not have a closed-form Gaussian posterior.
+
+## 16.24 Mini project prompt
+
+Choose a one-dimensional or two-dimensional regression dataset where uncertainty matters. Examples include environmental measurements, calibration curves, experimental response surfaces, or small-data scientific measurements.
+
+Your report should include:
+
+1. a baseline model such as linear regression, ridge regression, or kernel ridge regression;
+2. a Gaussian process model with at least two kernels;
+3. posterior mean and uncertainty visualizations;
+4. held-out predictive performance;
+5. marginal likelihood or cross-validation comparison;
+6. a discussion of extrapolation behavior;
+7. one AI-assisted diagnostic prompt and your verification of the AI response.
+
+## 16.25 Chapter summary
+
+A Gaussian process is a distribution over functions defined by finite-dimensional Gaussian distributions. Its mean function controls prior central tendency, and its covariance kernel controls smoothness, scale, periodicity, and correlation. GP regression is mathematically elegant because Gaussian conditioning gives closed-form posterior means and covariances. The posterior mean has the same representer form as kernel ridge regression, while the posterior covariance provides uncertainty. Marginal likelihood gives a principled method for tuning hyperparameters, and Cholesky factorization gives a stable implementation route.
+
+The central idea is simple but deep:
+$$
+\text{kernel} \quad \Longrightarrow \quad \text{covariance among function values} \quad \Longrightarrow \quad \text{posterior distribution over functions}.
+$$
+
+## References
+
+- Rasmussen, C. E., and Williams, C. K. I. *Gaussian Processes for Machine Learning*.
+- Bishop, C. M. *Pattern Recognition and Machine Learning*.
+- Murphy, K. P. *Machine Learning: A Probabilistic Perspective*.
+- Hastie, Tibshirani, and Friedman. *The Elements of Statistical Learning*.

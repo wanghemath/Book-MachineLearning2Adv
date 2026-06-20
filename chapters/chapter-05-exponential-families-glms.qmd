@@ -1,0 +1,1460 @@
+---
+title: "Chapter 5. Exponential Families and Generalized Linear Models"
+subtitle: "Distribution, Link Function, Likelihood, and Iteratively Reweighted Least Squares"
+---
+
+::: {.hero-box}
+**Part II. Generalized Linear and Additive Models**  
+Chapter 4 studied ordinary least squares as a Gaussian linear model. Chapter 5 keeps the linear predictor but changes the conditional distribution of the response. This gives the framework of **generalized linear models**: linear regression, logistic regression, Poisson regression, multinomial regression, and many other models can be studied through one mathematical language.
+:::
+
+## Chapter learning objectives
+
+After studying this chapter, students should be able to:
+
+1. explain why ordinary least squares is not appropriate for binary, count, or non-Gaussian responses;
+2. write a one-parameter exponential family in canonical form;
+3. identify the natural parameter, sufficient statistic, base measure, log-partition function, mean, and variance function;
+4. derive the Bernoulli, Poisson, and Gaussian distributions as exponential-family models;
+5. define a generalized linear model using a random component, linear predictor, and link function;
+6. distinguish the **link function** $g(\mu)$ from the **inverse link** or **response function** $g^{-1}(\eta)$;
+7. explain canonical links and why they simplify likelihood equations;
+8. derive the score equations and Hessian for canonical GLMs;
+9. implement Newton's method and iteratively reweighted least squares for logistic regression;
+10. compare linear regression, logistic regression, and Poisson regression from the common GLM viewpoint;
+11. use Python to fit GLMs, inspect likelihoods, interpret coefficients, and evaluate predictions;
+12. use AI tools to check derivations and model assumptions without letting the tool replace statistical reasoning.
+
+::: {.callout-note}
+This chapter follows the lecture-note organization: review linear and logistic regression, isolate the random component and link function, introduce exponential-family distributions, construct generalized linear models, and estimate parameters by maximum likelihood.
+:::
+
+## 5.1 Why generalized linear models?
+
+In ordinary least squares, we modeled a quantitative response by
+
+$$
+Y_i = x_i^T\beta + \varepsilon_i,
+\qquad
+\varepsilon_i\sim N(0,\sigma^2).
+$$
+
+Equivalently,
+
+$$
+Y_i\mid X_i=x_i \sim N(x_i^T\beta,\sigma^2),
+$$
+
+so the conditional mean is
+
+$$
+E(Y_i\mid X_i=x_i)=x_i^T\beta.
+$$
+
+This model is elegant, but it is too restrictive for many applied machine learning problems. For example:
+
+- if $Y\in\{0,1\}$, a linear model can predict values below $0$ or above $1$;
+- if $Y$ is a count, a linear model can predict negative counts;
+- if $Y$ is a rate or positive quantity, additive Gaussian noise may be inappropriate;
+- if $\operatorname{Var}(Y\mid X)$ changes with $E(Y\mid X)$, the constant-variance OLS assumption fails.
+
+A generalized linear model solves this by separating three ideas:
+
+1. the **distribution** of the response;
+2. the **mean** of the response;
+3. the **linear predictor** built from features.
+
+The model does not say that $Y$ itself is linear in $X$. Instead, it says that a transformation of the conditional mean is linear in $X$.
+
+::: {.theory-box}
+**Generalized linear model slogan.**  
+A GLM keeps the linear predictor
+$$
+\eta_i=x_i^T\beta,
+$$
+but models the conditional mean through
+$$
+g(\mu_i)=\eta_i,
+\qquad
+\mu_i=E(Y_i\mid X_i=x_i).
+$$
+The function $g$ is the **link function**.
+:::
+
+## 5.2 The three components of a GLM
+
+A generalized linear model has three components.
+
+### Random component
+
+The response $Y_i\mid X_i=x_i$ is assumed to follow a distribution from an exponential family. Examples include:
+
+| Response type | Distribution | Common model |
+|---|---|---|
+| continuous real-valued | Gaussian | linear regression |
+| binary | Bernoulli | logistic regression |
+| count | Poisson | Poisson regression |
+| categorical | categorical/multinomial | multinomial logistic regression |
+| positive skewed | Gamma | Gamma regression |
+
+### Systematic component
+
+The features enter through a linear predictor
+
+$$
+\eta_i=x_i^T\beta
+=\beta_0+\beta_1x_{i1}+\cdots+\beta_px_{ip}.
+$$
+
+This is the same linear algebra structure as ordinary least squares. The difference is how $\eta_i$ is connected to $Y_i$.
+
+### Link function
+
+The link function $g$ maps the conditional mean to the linear predictor:
+
+$$
+g(\mu_i)=\eta_i.
+$$
+
+Equivalently,
+
+$$
+\mu_i=g^{-1}(\eta_i).
+$$
+
+The inverse link $g^{-1}$ is often called the **response function** because it maps a linear score into a valid mean value.
+
+Examples:
+
+| Model | Mean range | Link $g(\mu)$ | Inverse link $g^{-1}(\eta)$ |
+|---|---:|---|---|
+| Gaussian linear regression | $\mathbb R$ | $\mu$ | $\eta$ |
+| Bernoulli logistic regression | $(0,1)$ | $\log\frac{\mu}{1-\mu}$ | $\frac{1}{1+e^{-\eta}}$ |
+| Poisson regression | $(0,\infty)$ | $\log\mu$ | $e^\eta$ |
+
+## 5.3 From OLS and logistic regression to GLMs
+
+Linear regression assumes
+
+$$
+Y\mid X=x\sim N(\mu,\sigma^2),
+\qquad
+\mu=x^T\beta.
+$$
+
+Using the identity link,
+
+$$
+g(\mu)=\mu=x^T\beta.
+$$
+
+Logistic regression assumes
+
+$$
+Y\mid X=x\sim \operatorname{Bernoulli}(p),
+$$
+
+and models the log-odds as a linear function:
+
+$$
+\log\left(\frac{p}{1-p}\right)=x^T\beta.
+$$
+
+Thus
+
+$$
+p=P(Y=1\mid X=x)=\frac{1}{1+e^{-x^T\beta}}.
+$$
+
+Poisson regression assumes
+
+$$
+Y\mid X=x\sim \operatorname{Poisson}(\lambda),
+$$
+
+and models the log mean as a linear function:
+
+$$
+\log \lambda=x^T\beta.
+$$
+
+Thus
+
+$$
+\lambda=E(Y\mid X=x)=e^{x^T\beta}.
+$$
+
+The three models look different at first, but they share the same structure:
+
+$$
+Y_i\mid x_i \sim \text{exponential-family distribution},
+\qquad
+g(E[Y_i\mid x_i])=x_i^T\beta.
+$$
+
+## 5.4 One-parameter exponential families
+
+A one-parameter exponential family can often be written as
+
+$$
+p(y;\eta)=h(y)\exp\{\eta T(y)-A(\eta)\},
+$$
+
+where:
+
+- $\eta$ is the **natural parameter**;
+- $T(y)$ is a **sufficient statistic**;
+- $h(y)$ is the **base measure**;
+- $A(\eta)$ is the **log-partition function** or **log-normalizer**.
+
+The role of $A(\eta)$ is to make the probabilities or density integrate to one:
+
+$$
+\int h(y)\exp\{\eta T(y)-A(\eta)\}\,dy=1.
+$$
+
+Equivalently,
+
+$$
+A(\eta)=\log\int h(y)\exp\{\eta T(y)\}\,dy.
+$$
+
+For a discrete distribution, replace the integral by a sum.
+
+::: {.theory-box}
+**The log-partition function is not just a normalizing constant.**  
+It contains the moments of the sufficient statistic. For a canonical one-parameter exponential family,
+$$
+E_\eta[T(Y)]=A'(\eta),
+$$
+and
+$$
+\operatorname{Var}_\eta(T(Y))=A''(\eta).
+$$
+Thus $A$ connects probability normalization to mean and variance.
+:::
+
+### Moment identities
+
+Assume
+
+$$
+p(y;\eta)=h(y)\exp\{\eta T(y)-A(\eta)\}.
+$$
+
+Since probabilities sum or integrate to one,
+
+$$
+1=\int h(y)\exp\{\eta T(y)-A(\eta)\}\,dy.
+$$
+
+Differentiate both sides with respect to $\eta$:
+
+$$
+0=\int \{T(y)-A'(\eta)\}h(y)\exp\{\eta T(y)-A(\eta)\}\,dy.
+$$
+
+Therefore
+
+$$
+A'(\eta)=E_\eta[T(Y)].
+$$
+
+Differentiate again, or use the second derivative of the log-normalizer, to obtain
+
+$$
+A''(\eta)=\operatorname{Var}_\eta(T(Y)).
+$$
+
+This result is one of the main reasons exponential families are mathematically convenient.
+
+## 5.5 Exponential-family examples
+
+### Bernoulli distribution
+
+Let $Y\in\{0,1\}$ and
+
+$$
+P(Y=y)=\mu^y(1-\mu)^{1-y}.
+$$
+
+Then
+
+$$
+P(Y=y)
+=\exp\{y\log\mu+(1-y)\log(1-\mu)\}.
+$$
+
+Rearrange:
+
+$$
+P(Y=y)
+=\exp\left\{y\log\left(\frac{\mu}{1-\mu}\right)+\log(1-\mu)\right\}.
+$$
+
+Set
+
+$$
+\eta=\log\left(\frac{\mu}{1-\mu}\right).
+$$
+
+Then
+
+$$
+\mu=\frac{e^\eta}{1+e^\eta}=\frac{1}{1+e^{-\eta}}.
+$$
+
+Also,
+
+$$
+A(\eta)=\log(1+e^\eta).
+$$
+
+So the Bernoulli distribution has canonical exponential-family form
+
+$$
+P(Y=y;\eta)=\exp\{y\eta-A(\eta)\},
+\qquad
+A(\eta)=\log(1+e^\eta).
+$$
+
+The mean and variance are
+
+$$
+E(Y)=A'(\eta)=\frac{e^\eta}{1+e^\eta}=\mu,
+$$
+
+and
+
+$$
+\operatorname{Var}(Y)=A''(\eta)=\mu(1-\mu).
+$$
+
+### Poisson distribution
+
+Let $Y\in\{0,1,2,\ldots\}$ and
+
+$$
+P(Y=y)=\frac{e^{-\lambda}\lambda^y}{y!}.
+$$
+
+Write
+
+$$
+P(Y=y)=\frac{1}{y!}\exp\{y\log\lambda-\lambda\}.
+$$
+
+Set
+
+$$
+\eta=\log\lambda.
+$$
+
+Then $\lambda=e^\eta$, and
+
+$$
+P(Y=y;\eta)=\frac{1}{y!}\exp\{y\eta-e^\eta\}.
+$$
+
+Thus
+
+$$
+h(y)=\frac{1}{y!},
+\qquad
+T(y)=y,
+\qquad
+A(\eta)=e^\eta.
+$$
+
+The mean and variance are
+
+$$
+E(Y)=A'(\eta)=e^\eta=\lambda,
+$$
+
+and
+
+$$
+\operatorname{Var}(Y)=A''(\eta)=e^\eta=\lambda.
+$$
+
+This explains the special Poisson assumption:
+
+$$
+E(Y)=\operatorname{Var}(Y).
+$$
+
+### Gaussian distribution with known variance
+
+Let
+
+$$
+Y\sim N(\mu,\sigma^2),
+$$
+
+where $\sigma^2$ is known. The density is
+
+$$
+p(y;\mu)=\frac{1}{\sqrt{2\pi\sigma^2}}
+\exp\left\{-\frac{(y-\mu)^2}{2\sigma^2}\right\}.
+$$
+
+Expand the square:
+
+$$
+-\frac{(y-\mu)^2}{2\sigma^2}
+=
+\frac{\mu}{\sigma^2}y
+-
+\frac{\mu^2}{2\sigma^2}
+-
+\frac{y^2}{2\sigma^2}.
+$$
+
+Thus
+
+$$
+p(y;\eta)=h(y)\exp\{\eta y-A(\eta)\},
+$$
+
+where
+
+$$
+\eta=\frac{\mu}{\sigma^2},
+\qquad
+A(\eta)=\frac{\sigma^2\eta^2}{2},
+$$
+
+and
+
+$$
+h(y)=\frac{1}{\sqrt{2\pi\sigma^2}}\exp\left\{-\frac{y^2}{2\sigma^2}\right\}.
+$$
+
+If $\sigma^2=1$, then $\eta=\mu$ and $A(\eta)=\eta^2/2$.
+
+## 5.6 Interactive module I: exponential-family explorer
+
+The following module compares Bernoulli, Poisson, and Gaussian exponential-family distributions using the natural parameter $\eta$.
+
+::: {.interactive-card}
+<div class="control-grid">
+  <label for="ch05-family"><strong>Distribution family</strong></label>
+  <select id="ch05-family">
+    <option value="bernoulli">Bernoulli</option>
+    <option value="poisson">Poisson</option>
+    <option value="gaussian">Gaussian, variance 1</option>
+  </select>
+  <label for="ch05-eta"><strong>Natural parameter $\eta$</strong></label>
+  <input id="ch05-eta" type="range" min="-3" max="3" step="0.05" value="0">
+</div>
+<div id="ch05-exp-family-plot" class="plotly-demo"></div>
+<p id="ch05-exp-family-summary" class="interactive-caption"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh05ExpFamilyExplorer({
+    plotId: "ch05-exp-family-plot",
+    familyId: "ch05-family",
+    etaId: "ch05-eta",
+    summaryId: "ch05-exp-family-summary"
+  });
+});
+</script>
+:::
+
+::: {.callout-tip}
+Move $\eta$ and watch the mean change. For Bernoulli and Poisson, the inverse canonical link maps $\eta$ to a constrained mean: $(0,1)$ for Bernoulli and $(0,\infty)$ for Poisson. This is why GLMs avoid invalid predictions such as negative probabilities or negative counts.
+:::
+
+## 5.7 Exponential families with dispersion
+
+For GLMs it is common to use the form
+
+$$
+p(y;\theta,\phi)
+=
+\exp\left\{\frac{y\theta-b(\theta)}{a(\phi)}+c(y,\phi)\right\},
+$$
+
+where:
+
+- $\theta$ is the canonical parameter;
+- $\phi$ is the dispersion parameter;
+- $a(\phi)$ controls the scale of the variance;
+- $b(\theta)$ is the cumulant function;
+- $c(y,\phi)$ absorbs terms that do not depend on $\theta$.
+
+In this notation,
+
+$$
+E(Y)=b'(\theta),
+$$
+
+and
+
+$$
+\operatorname{Var}(Y)=a(\phi)b''(\theta).
+$$
+
+Often
+
+$$
+a(\phi)=\frac{\phi}{w},
+$$
+
+where $w$ is a known prior weight. For independent observations, the log-likelihood is
+
+$$
+\ell(\beta)=\sum_{i=1}^n
+\left\{\frac{y_i\theta_i-b(\theta_i)}{a(\phi)}+c(y_i,\phi)\right\}.
+$$
+
+The parameter $\theta_i$ is linked to $x_i$ through the mean:
+
+$$
+\mu_i=b'(\theta_i),
+\qquad
+g(\mu_i)=\eta_i=x_i^T\beta.
+$$
+
+## 5.8 Link functions and canonical links
+
+A link function must map the mean space into the real line, because $x^T\beta$ can take any real value.
+
+For Bernoulli data, the mean is a probability:
+
+$$
+0<\mu<1.
+$$
+
+The logit link maps $(0,1)$ to $\mathbb R$:
+
+$$
+g(\mu)=\log\left(\frac{\mu}{1-\mu}\right).
+$$
+
+For Poisson data, the mean is positive:
+
+$$
+\mu>0.
+$$
+
+The log link maps $(0,\infty)$ to $\mathbb R$:
+
+$$
+g(\mu)=\log\mu.
+$$
+
+A **canonical link** is the link function that makes the linear predictor equal to the natural parameter:
+
+$$
+\eta_i=x_i^T\beta=\theta_i.
+$$
+
+Examples:
+
+| Distribution | Mean $\mu$ | Natural parameter $\theta$ | Canonical link |
+|---|---:|---|---|
+| Gaussian | $\mu$ | $\mu$ when variance is fixed at 1 | identity |
+| Bernoulli | $\mu$ | $\log\frac{\mu}{1-\mu}$ | logit |
+| Poisson | $\mu$ | $\log\mu$ | log |
+
+Canonical links simplify the score equations because
+
+$$
+\frac{\partial \theta_i}{\partial \eta_i}=1.
+$$
+
+But canonical links are not required. A noncanonical link may be useful for interpretation, robustness, or scientific reasons.
+
+## 5.9 Interactive module II: link functions
+
+The next module shows how common links transform the mean. The point of a link is not decorative; it encodes the allowed range of the conditional mean.
+
+::: {.interactive-card}
+<div class="control-grid">
+  <label for="ch05-link"><strong>Link function</strong></label>
+  <select id="ch05-link">
+    <option value="identity">Identity: $g(\mu)=\mu$</option>
+    <option value="logit">Logit: $g(\mu)=\log(\mu/(1-\mu))$</option>
+    <option value="log">Log: $g(\mu)=\log\mu$</option>
+    <option value="inverse">Inverse: $g(\mu)=1/\mu$</option>
+  </select>
+</div>
+<div id="ch05-link-plot" class="plotly-demo"></div>
+<p id="ch05-link-summary" class="interactive-caption"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh05LinkExplorer({
+    plotId: "ch05-link-plot",
+    linkId: "ch05-link",
+    summaryId: "ch05-link-summary"
+  });
+});
+</script>
+:::
+
+## 5.10 GLM likelihood
+
+Assume independent observations
+
+$$
+Y_i\mid x_i\sim \text{exponential family},
+$$
+
+with canonical form
+
+$$
+p(y_i;\theta_i,\phi)
+=
+\exp\left\{\frac{y_i\theta_i-b(\theta_i)}{a(\phi)}+c(y_i,\phi)\right\}.
+$$
+
+The log-likelihood is
+
+$$
+\ell(\beta)
+=
+\sum_{i=1}^n
+\left\{\frac{y_i\theta_i-b(\theta_i)}{a(\phi)}+c(y_i,\phi)\right\}.
+$$
+
+For a canonical-link GLM,
+
+$$
+\theta_i=\eta_i=x_i^T\beta.
+$$
+
+Ignoring terms that do not depend on $\beta$,
+
+$$
+\ell(\beta)
+=
+\sum_{i=1}^n
+\frac{y_i x_i^T\beta-b(x_i^T\beta)}{a(\phi)}+	ext{constant}.
+$$
+
+The score is
+
+$$
+\nabla_\beta \ell(\beta)
+=
+\sum_{i=1}^n
+\frac{y_i-b'(\eta_i)}{a(\phi)}x_i.
+$$
+
+Since
+
+$$
+\mu_i=b'(\eta_i),
+$$
+
+we get
+
+$$
+\nabla_\beta \ell(\beta)
+=
+X^T W_\phi (y-\mu),
+$$
+
+where $W_\phi$ is a scalar or diagonal scaling determined by $a(\phi)$.
+
+For many canonical models with common dispersion scaling, the estimating equation is simply
+
+$$
+X^T(y-\mu)=0.
+$$
+
+This looks similar to the normal equations in OLS:
+
+$$
+X^T(y-X\hat\beta)=0.
+$$
+
+The difference is that now
+
+$$
+\mu=g^{-1}(X\beta),
+$$
+
+which is nonlinear in $\beta$.
+
+## 5.11 Logistic regression as Bernoulli GLM
+
+For binary data,
+
+$$
+Y_i\mid x_i\sim \operatorname{Bernoulli}(p_i),
+$$
+
+and
+
+$$
+p_i=\sigma(\eta_i)=\frac{1}{1+e^{-\eta_i}},
+\qquad
+\eta_i=x_i^T\beta.
+$$
+
+The likelihood is
+
+$$
+L(\beta)=\prod_{i=1}^n p_i^{y_i}(1-p_i)^{1-y_i}.
+$$
+
+The log-likelihood is
+
+$$
+\ell(\beta)
+=\sum_{i=1}^n
+\left[y_i\log p_i+(1-y_i)\log(1-p_i)\right].
+$$
+
+Using $p_i=\sigma(x_i^T\beta)$, this becomes
+
+$$
+\ell(\beta)
+=\sum_{i=1}^n \left[y_i x_i^T\beta-\log(1+e^{x_i^T\beta})\right].
+$$
+
+The gradient is
+
+$$
+\nabla \ell(\beta)=X^T(y-p),
+$$
+
+where
+
+$$
+p=(p_1,\ldots,p_n)^T.
+$$
+
+The Hessian is
+
+$$
+\nabla^2\ell(\beta)=-X^T W X,
+$$
+
+where
+
+$$
+W=\operatorname{diag}(p_i(1-p_i)).
+$$
+
+Because $W$ is positive semidefinite,
+
+$$
+\nabla^2\ell(\beta)\preceq 0.
+$$
+
+Thus the log-likelihood is concave. Equivalently, the negative log-likelihood is convex.
+
+::: {.theory-box}
+**Logistic regression optimization.**  
+The maximum likelihood estimator solves
+$$
+X^T(y-p)=0,
+$$
+where $p_i=\sigma(x_i^T\beta)$. There is no closed-form solution because $p$ depends nonlinearly on $\beta$, but Newton's method and IRLS solve the problem efficiently.
+:::
+
+## 5.12 Poisson regression as Poisson GLM
+
+For count data,
+
+$$
+Y_i\mid x_i\sim \operatorname{Poisson}(\lambda_i),
+$$
+
+and the canonical log link gives
+
+$$
+\log \lambda_i=x_i^T\beta.
+$$
+
+Thus
+
+$$
+\lambda_i=e^{x_i^T\beta}.
+$$
+
+The log-likelihood is
+
+$$
+\ell(\beta)
+=
+\sum_{i=1}^n
+\left[y_i x_i^T\beta-e^{x_i^T\beta}-\log(y_i!)\right].
+$$
+
+The gradient is
+
+$$
+\nabla \ell(\beta)=X^T(y-\lambda),
+$$
+
+where
+
+$$
+\lambda=(\lambda_1,\ldots,\lambda_n)^T.
+$$
+
+The Hessian is
+
+$$
+\nabla^2\ell(\beta)=-X^T W X,
+$$
+
+where
+
+$$
+W=\operatorname{diag}(\lambda_i).
+$$
+
+Again, the log-likelihood is concave.
+
+## 5.13 Deviance and model comparison
+
+For OLS, residual sum of squares is the main fitting criterion:
+
+$$
+\operatorname{RSS}=\sum_{i=1}^n(y_i-\hat y_i)^2.
+$$
+
+For GLMs, a more general measure of lack of fit is **deviance**. Let $\hat\ell$ be the log-likelihood of the fitted model and let $\ell_{\text{sat}}$ be the log-likelihood of the saturated model, a model that fits each observation perfectly. The deviance is
+
+$$
+D=2(\ell_{\text{sat}}-\hat\ell).
+$$
+
+Smaller deviance indicates better fit. For Gaussian regression with constant variance, deviance is closely related to RSS. For Bernoulli and Poisson models, deviance provides a likelihood-based analogue of residual sum of squares.
+
+Common model comparison criteria include
+
+$$
+\operatorname{AIC}=-2\hat\ell+2d,
+$$
+
+and
+
+$$
+\operatorname{BIC}=-2\hat\ell+d\log n,
+$$
+
+where $d$ is the number of estimated parameters.
+
+## 5.14 Iteratively reweighted least squares
+
+Newton's method for maximizing a concave log-likelihood is
+
+$$
+\beta^{(t+1)}
+=
+\beta^{(t)}-
+\left[\nabla^2\ell(\beta^{(t)})\right]^{-1}
+\nabla \ell(\beta^{(t)}).
+$$
+
+For many GLMs, this can be written as a sequence of weighted least-squares problems. Define
+
+$$
+\eta=X\beta,
+\qquad
+\mu=g^{-1}(\eta).
+$$
+
+Define the working response
+
+$$
+z_i=\eta_i+(y_i-\mu_i)\frac{d\eta_i}{d\mu_i},
+$$
+
+and weights
+
+$$
+w_i=\frac{1}{\operatorname{Var}(Y_i)}
+\left(\frac{d\mu_i}{d\eta_i}\right)^2.
+$$
+
+Then update $\beta$ by solving
+
+$$
+\beta^{(t+1)}
+=\arg\min_\beta \sum_{i=1}^n w_i^{(t)}(z_i^{(t)}-x_i^T\beta)^2.
+$$
+
+This algorithm is called **iteratively reweighted least squares**.
+
+For logistic regression,
+
+$$
+\mu_i=p_i,
+\qquad
+\operatorname{Var}(Y_i)=p_i(1-p_i),
+$$
+
+and
+
+$$
+\frac{d\mu_i}{d\eta_i}=p_i(1-p_i).
+$$
+
+Therefore
+
+$$
+w_i=p_i(1-p_i),
+$$
+
+and
+
+$$
+z_i=\eta_i+\frac{y_i-p_i}{p_i(1-p_i)}.
+$$
+
+## 5.15 Interactive module III: logistic Newton/IRLS demo
+
+The following module shows Newton/IRLS iterations for a one-dimensional logistic regression. Increase the number of iterations and watch the probability curve converge.
+
+::: {.interactive-card}
+<div class="control-grid">
+  <label for="ch05-irls-iter"><strong>Newton/IRLS iterations</strong></label>
+  <input id="ch05-irls-iter" type="range" min="0" max="8" step="1" value="0">
+</div>
+<div id="ch05-irls-plot" class="plotly-demo"></div>
+<p id="ch05-irls-summary" class="interactive-caption"></p>
+<script>
+ML2.onReady(function() {
+  ML2.renderCh05IRLSDemo({
+    plotId: "ch05-irls-plot",
+    iterId: "ch05-irls-iter",
+    summaryId: "ch05-irls-summary"
+  });
+});
+</script>
+:::
+
+## 5.16 Interpretation of GLM coefficients
+
+Interpretation depends on the link function.
+
+### Linear regression
+
+For identity link,
+
+$$
+\mu=x^T\beta.
+$$
+
+If $x_j$ increases by one unit while other variables stay fixed, then
+
+$$
+\mu \text{ changes by } \beta_j.
+$$
+
+### Logistic regression
+
+For logit link,
+
+$$
+\log\left(\frac{p}{1-p}\right)=x^T\beta.
+$$
+
+If $x_j$ increases by one unit, the log-odds changes by $\beta_j$:
+
+$$
+\Delta\log\left(\frac{p}{1-p}\right)=\beta_j.
+$$
+
+The odds are multiplied by
+
+$$
+e^{\beta_j}.
+$$
+
+Thus $e^{\beta_j}$ is an **odds ratio**.
+
+### Poisson regression
+
+For log link,
+
+$$
+\log\lambda=x^T\beta.
+$$
+
+If $x_j$ increases by one unit, the log mean count changes by $\beta_j$. The mean count is multiplied by
+
+$$
+e^{\beta_j}.
+$$
+
+Thus $e^{\beta_j}$ is a **rate ratio** or **multiplicative mean ratio**.
+
+::: {.callout-warning}
+Do not interpret logistic or Poisson coefficients as ordinary additive changes in the response mean. They are additive on the link scale and nonlinear on the response scale.
+:::
+
+## 5.17 Prediction and uncertainty
+
+A fitted GLM gives
+
+$$
+\hat\eta_*=x_*^T\hat\beta
+$$
+
+and
+
+$$
+\hat\mu_*=g^{-1}(\hat\eta_*).
+$$
+
+For logistic regression,
+
+$$
+\hat p_*=\frac{1}{1+e^{-x_*^T\hat\beta}}.
+$$
+
+For Poisson regression,
+
+$$
+\hat\lambda_*=e^{x_*^T\hat\beta}.
+$$
+
+Approximate coefficient uncertainty comes from the observed Fisher information:
+
+$$
+\widehat{\operatorname{Cov}}(\hat\beta)
+\approx
+(X^T\hat W X)^{-1}a(\hat\phi).
+$$
+
+For a new input $x_*$,
+
+$$
+\widehat{\operatorname{Var}}(\hat\eta_*)
+=x_*^T\widehat{\operatorname{Cov}}(\hat\beta)x_*.
+$$
+
+A confidence interval on the linear predictor scale can then be transformed through $g^{-1}$ to obtain a confidence interval for the mean.
+
+## 5.18 Model assumptions and diagnostics
+
+GLMs have assumptions, just as OLS does. The assumptions are different, but they are not optional.
+
+Important questions include:
+
+1. **Response type.** Does the chosen distribution match the data type?
+2. **Mean-variance relationship.** Is the model-implied variance reasonable?
+3. **Link function.** Is the link appropriate for interpretation and fit?
+4. **Independence.** Are observations independent or clustered?
+5. **Linearity on link scale.** Is $g(E[Y\mid X])$ approximately linear in the predictors?
+6. **Outliers and influence.** Are there influential observations?
+7. **Separation.** In logistic regression, can a linear boundary perfectly separate the classes?
+8. **Overdispersion.** In Poisson regression, is the variance larger than the mean?
+
+For GLMs, common residuals include:
+
+- response residuals: $y_i-\hat\mu_i$;
+- Pearson residuals:
+$$
+r_i^{P}=\frac{y_i-\hat\mu_i}{\sqrt{\widehat{\operatorname{Var}}(Y_i)}};
+$$
+- deviance residuals, based on the contribution of observation $i$ to deviance.
+
+## 5.19 Python example I: exponential-family functions
+
+```{python}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from math import factorial
+
+# Bernoulli exponential-family functions
+
+def sigmoid(eta):
+    return 1 / (1 + np.exp(-eta))
+
+def bernoulli_A(eta):
+    return np.log1p(np.exp(eta))
+
+def bernoulli_mean(eta):
+    return sigmoid(eta)
+
+def bernoulli_var(eta):
+    mu = sigmoid(eta)
+    return mu * (1 - mu)
+
+# Poisson exponential-family functions
+
+def poisson_A(eta):
+    return np.exp(eta)
+
+def poisson_mean(eta):
+    return np.exp(eta)
+
+def poisson_var(eta):
+    return np.exp(eta)
+
+etas = np.linspace(-3, 3, 200)
+summary = pd.DataFrame({
+    "eta": etas,
+    "Bernoulli mean": bernoulli_mean(etas),
+    "Bernoulli variance": bernoulli_var(etas),
+    "Poisson mean": poisson_mean(etas),
+    "Poisson variance": poisson_var(etas),
+})
+summary.head()
+```
+
+```{python}
+plt.figure(figsize=(7, 4))
+plt.plot(summary["eta"], summary["Bernoulli mean"], label="Bernoulli mean")
+plt.plot(summary["eta"], summary["Bernoulli variance"], label="Bernoulli variance")
+plt.xlabel("natural parameter eta")
+plt.ylabel("value")
+plt.title("Bernoulli mean and variance as functions of eta")
+plt.legend()
+plt.show()
+```
+
+```{python}
+plt.figure(figsize=(7, 4))
+plt.plot(summary["eta"], summary["Poisson mean"], label="Poisson mean")
+plt.plot(summary["eta"], summary["Poisson variance"], linestyle="--", label="Poisson variance")
+plt.xlabel("natural parameter eta")
+plt.ylabel("value")
+plt.title("Poisson mean equals variance")
+plt.legend()
+plt.show()
+```
+
+## 5.20 Python example II: logistic regression from scratch
+
+We now implement logistic regression by maximizing the Bernoulli log-likelihood.
+
+```{python}
+import numpy as np
+import matplotlib.pyplot as plt
+
+rng = np.random.default_rng(7339)
+n = 250
+x = rng.normal(size=n)
+X = np.column_stack([np.ones(n), x])
+true_beta = np.array([-0.4, 1.6])
+prob = 1 / (1 + np.exp(-X @ true_beta))
+y = rng.binomial(1, prob)
+
+def loglik_logistic(beta, X, y):
+    eta = X @ beta
+    # stable log likelihood: y*eta - log(1 + exp(eta))
+    return np.sum(y * eta - np.logaddexp(0, eta))
+
+def logistic_newton(X, y, max_iter=10, ridge=1e-8):
+    beta = np.zeros(X.shape[1])
+    path = [beta.copy()]
+    values = [loglik_logistic(beta, X, y)]
+    for _ in range(max_iter):
+        eta = X @ beta
+        p = 1 / (1 + np.exp(-eta))
+        W = p * (1 - p)
+        grad = X.T @ (y - p)
+        H = -(X.T * W) @ X
+        step = np.linalg.solve(-H + ridge * np.eye(X.shape[1]), grad)
+        beta = beta + step
+        path.append(beta.copy())
+        values.append(loglik_logistic(beta, X, y))
+    return np.array(path), np.array(values)
+
+path, values = logistic_newton(X, y, max_iter=8)
+path[-1], values[-1]
+```
+
+```{python}
+plt.figure(figsize=(7, 4))
+plt.plot(values, marker="o")
+plt.xlabel("Newton iteration")
+plt.ylabel("log-likelihood")
+plt.title("Logistic regression log-likelihood increases under Newton updates")
+plt.show()
+```
+
+```{python}
+grid = np.linspace(x.min() - 0.5, x.max() + 0.5, 300)
+X_grid = np.column_stack([np.ones_like(grid), grid])
+p_hat = 1 / (1 + np.exp(-(X_grid @ path[-1])))
+
+plt.figure(figsize=(7, 4))
+plt.scatter(x, y, alpha=0.45, label="binary observations")
+plt.plot(grid, p_hat, label="fitted probability")
+plt.xlabel("x")
+plt.ylabel("P(Y=1 | x)")
+plt.title("Logistic regression fitted probability curve")
+plt.legend()
+plt.show()
+```
+
+## 5.21 Python example III: IRLS as weighted least squares
+
+The Newton update for logistic regression can be written as weighted least squares using the working response $z$.
+
+```{python}
+def logistic_irls(X, y, max_iter=8, ridge=1e-8):
+    beta = np.zeros(X.shape[1])
+    path = [beta.copy()]
+    for _ in range(max_iter):
+        eta = X @ beta
+        p = 1 / (1 + np.exp(-eta))
+        W = np.clip(p * (1 - p), 1e-8, None)
+        z = eta + (y - p) / W
+        XtW = X.T * W
+        beta = np.linalg.solve(XtW @ X + ridge * np.eye(X.shape[1]), XtW @ z)
+        path.append(beta.copy())
+    return np.array(path)
+
+path_irls = logistic_irls(X, y, max_iter=8)
+np.column_stack([path, path_irls])[-3:]
+```
+
+The two paths agree up to numerical tolerance because IRLS is Newton's method written in a weighted least-squares form.
+
+```{python}
+np.max(np.abs(path - path_irls))
+```
+
+## 5.22 Python example IV: GLMs with `statsmodels`
+
+The `statsmodels` package gives a standard interface for GLMs.
+
+```{python}
+import statsmodels.api as sm
+
+logit_model = sm.GLM(y, X, family=sm.families.Binomial())
+logit_result = logit_model.fit()
+print(logit_result.summary())
+```
+
+For Poisson regression, simulate count data:
+
+```{python}
+rng = np.random.default_rng(2025)
+n = 300
+x = rng.uniform(-1.5, 1.5, size=n)
+X = sm.add_constant(x)
+beta_true = np.array([0.2, 0.8])
+lam = np.exp(X @ beta_true)
+y_count = rng.poisson(lam)
+
+poisson_model = sm.GLM(y_count, X, family=sm.families.Poisson())
+poisson_result = poisson_model.fit()
+print(poisson_result.summary())
+```
+
+```{python}
+grid = np.linspace(x.min(), x.max(), 300)
+X_grid = sm.add_constant(grid)
+lam_hat = poisson_result.predict(X_grid)
+
+plt.figure(figsize=(7, 4))
+plt.scatter(x, y_count, alpha=0.35, label="observed counts")
+plt.plot(grid, lam_hat, label="fitted mean count")
+plt.xlabel("x")
+plt.ylabel("count / expected count")
+plt.title("Poisson regression with log link")
+plt.legend()
+plt.show()
+```
+
+## 5.23 Python example V: linear probability model versus logistic regression
+
+A linear probability model fits OLS to binary outcomes. It can be useful as a quick baseline, but it does not constrain predictions to $[0,1]$.
+
+```{python}
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.metrics import log_loss, brier_score_loss, roc_auc_score
+
+X_feature = x.reshape(-1, 1)
+eta = -0.5 + 2.5 * x
+p = 1 / (1 + np.exp(-eta))
+y_bin = rng.binomial(1, p)
+
+ols_prob = LinearRegression().fit(X_feature, y_bin)
+logit = LogisticRegression(C=1e6, solver="lbfgs", max_iter=1000).fit(X_feature, y_bin)
+
+prob_ols = ols_prob.predict(X_feature)
+prob_logit = logit.predict_proba(X_feature)[:, 1]
+
+pd.DataFrame({
+    "model": ["linear probability", "logistic regression"],
+    "min predicted probability": [prob_ols.min(), prob_logit.min()],
+    "max predicted probability": [prob_ols.max(), prob_logit.max()],
+    "Brier score": [brier_score_loss(y_bin, np.clip(prob_ols, 0, 1)), brier_score_loss(y_bin, prob_logit)],
+    "log loss": [log_loss(y_bin, np.clip(prob_ols, 1e-6, 1-1e-6)), log_loss(y_bin, prob_logit)],
+    "AUC": [roc_auc_score(y_bin, prob_ols), roc_auc_score(y_bin, prob_logit)],
+})
+```
+
+```{python}
+grid = np.linspace(x.min(), x.max(), 300).reshape(-1, 1)
+plt.figure(figsize=(7, 4))
+plt.scatter(x, y_bin, alpha=0.3, label="binary observations")
+plt.plot(grid[:, 0], ols_prob.predict(grid), label="linear probability model")
+plt.plot(grid[:, 0], logit.predict_proba(grid)[:, 1], label="logistic regression")
+plt.axhline(0, linestyle="--", linewidth=1)
+plt.axhline(1, linestyle="--", linewidth=1)
+plt.xlabel("x")
+plt.ylabel("predicted probability")
+plt.title("OLS can predict invalid probabilities; logistic regression cannot")
+plt.legend()
+plt.show()
+```
+
+## 5.24 AI-assisted learning box
+
+::: {.ai-box}
+**Prompt 1: derivation checker.**  
+I am studying generalized linear models. Starting from the Bernoulli likelihood
+$$
+L(\beta)=\prod_i p_i^{y_i}(1-p_i)^{1-y_i},
+\quad p_i=\frac{1}{1+e^{-x_i^T\beta}},
+$$
+derive the log-likelihood, gradient, and Hessian. Show every step and explain why the negative log-likelihood is convex.
+:::
+
+::: {.ai-box}
+**Prompt 2: model choice critique.**  
+Given a dataset description with response type, feature types, sample size, and scientific goal, decide whether OLS, logistic regression, Poisson regression, or another GLM is appropriate. For each choice, state the response distribution, link function, mean-variance relationship, and one diagnostic plot.
+:::
+
+::: {.ai-box}
+**Prompt 3: misconception detector.**  
+List five common mistakes students make when interpreting GLM coefficients. For each mistake, give a corrected interpretation using both the link scale and the response scale.
+:::
+
+::: {.callout-warning}
+When using AI for GLMs, verify three things manually: the chosen response distribution, the link function, and the likelihood. Many wrong answers come from using an OLS interpretation for a non-identity link model.
+:::
+
+## 5.25 Concept checklist
+
+Before moving to the Poisson case-study chapter, check that you can answer the following:
+
+1. What are the three components of a GLM?
+2. What is the difference between $\eta$, $\theta$, and $\mu$?
+3. Why is $A'(\eta)$ the mean in a canonical exponential family?
+4. Why is $A''(\eta)$ the variance?
+5. What is the canonical link for Bernoulli data?
+6. What is the canonical link for Poisson data?
+7. Why is logistic regression a GLM rather than ordinary linear regression?
+8. What does $e^{\beta_j}$ mean in logistic regression?
+9. What does $e^{\beta_j}$ mean in Poisson regression?
+10. Why does IRLS repeatedly solve weighted least-squares problems?
+
+## 5.26 Exercises
+
+### Exercise 1: Bernoulli exponential family
+
+Show that
+
+$$
+P(Y=y)=\mu^y(1-\mu)^{1-y}
+$$
+
+can be written as
+
+$$
+P(Y=y;\eta)=\exp\{y\eta-A(\eta)\},
+$$
+
+where
+
+$$
+\eta=\log\left(\frac{\mu}{1-\mu}\right)
+$$
+
+and
+
+$$
+A(\eta)=\log(1+e^\eta).
+$$
+
+Then compute $A'(\eta)$ and $A''(\eta)$.
+
+### Exercise 2: Poisson score and Hessian
+
+For Poisson regression with
+
+$$
+\lambda_i=e^{x_i^T\beta},
+$$
+
+show that
+
+$$
+\ell(\beta)=\sum_i \{y_i x_i^T\beta-e^{x_i^T\beta}-\log(y_i!)\}.
+$$
+
+Derive the gradient and Hessian.
+
+### Exercise 3: link-scale interpretation
+
+Suppose a logistic regression coefficient is $\hat\beta_j=0.7$. Interpret this coefficient on:
+
+1. the log-odds scale;
+2. the odds scale;
+3. the probability scale.
+
+Explain why the probability-scale effect depends on the current value of $x^T\beta$.
+
+### Exercise 4: invalid OLS predictions
+
+Simulate binary data from a logistic model. Fit both OLS and logistic regression. Report the minimum and maximum fitted values for each model. Explain why this matters.
+
+### Exercise 5: IRLS implementation
+
+Implement IRLS for logistic regression from scratch. Compare your final coefficient vector with `statsmodels.GLM(..., family=Binomial()).fit()`.
+
+## 5.27 Mini project
+
+Choose one dataset where the response is binary or categorical. Examples:
+
+- disease present/absent;
+- loan default/no default;
+- customer churn/no churn;
+- admission yes/no;
+- product purchase/no purchase.
+
+Your report should include:
+
+1. a baseline model;
+2. a logistic regression model;
+3. coefficient interpretation on the log-odds and odds-ratio scales;
+4. calibration or Brier score;
+5. ROC/AUC or precision-recall analysis;
+6. at least one diagnostic or model criticism;
+7. one AI-generated explanation that you correct or improve.
+
+## 5.28 Chapter summary
+
+Generalized linear models unify many classical and modern prediction methods. A GLM assumes that the response comes from an exponential-family distribution and that a link-transformed conditional mean is linear in the features:
+
+$$
+g(E[Y\mid X=x])=x^T\beta.
+$$
+
+The exponential-family form gives a powerful mathematical structure:
+
+$$
+p(y;\eta)=h(y)\exp\{\eta T(y)-A(\eta)\},
+$$
+
+with
+
+$$
+E[T(Y)]=A'(\eta),
+\qquad
+\operatorname{Var}(T(Y))=A''(\eta).
+$$
+
+Linear regression, logistic regression, and Poisson regression are not separate tricks. They are examples of one general theory. The next chapter uses this theory for count data and Poisson regression in more depth.
+
+## References
+
+For more details on generalized linear models, exponential families, likelihood, and statistical learning, see @hastie2009elements, @bishop2006pattern, @murphy2012probabilistic, and @murphy2022probabilistic.
