@@ -1,0 +1,131 @@
+/*-- scss:defaults --*/
+$font-family-sans-serif: "Inter", "Aptos", "Segoe UI", system-ui, -apple-system, sans-serif;
+$headings-font-weight: 700;
+
+/* Wider Quarto page layout */
+$grid-body-width: 1100px;
+$grid-margin-width: 260px;
+$sidebar-width: 260px;
+$toc-width: 260px;
+
+/*-- scss:rules --*/
+
+/* Main page spacing */
+body {
+  line-height: 1.65;
+}
+
+/* Give the main content more usable width */
+.page-columns .content {
+  max-width: 1100px;
+}
+
+/* Better section spacing */
+h1, h2, h3, h4 {
+  line-height: 1.25;
+}
+
+h2 {
+  margin-top: 2.8rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid rgba(120, 120, 120, 0.25);
+  clear: both;
+}
+
+h3 {
+  margin-top: 2.2rem;
+  margin-bottom: 0.75rem;
+}
+
+/* Paragraph spacing */
+p {
+  margin-top: 0.75rem;
+  margin-bottom: 1.05rem;
+}
+
+/* Hero box */
+.hero-box {
+  padding: 1.4rem 1.6rem;
+  border-radius: 1rem;
+  background: linear-gradient(135deg, rgba(42,125,225,.12), rgba(61,174,120,.12));
+  border: 1px solid rgba(90,90,90,.18);
+  margin: 1.25rem 0 2rem 0;
+}
+
+/* Interactive cards */
+.interactive-card {
+  border: 1px solid rgba(120,120,120,.25);
+  border-radius: 1rem;
+  padding: 1.25rem 1.35rem;
+  margin: 1.6rem 0 2.2rem 0;
+  background: rgba(127,127,127,.045);
+  overflow: hidden;
+}
+
+/* Plotly area */
+.plotly-demo {
+  min-height: 460px;
+  height: 460px;
+  width: 100%;
+  position: relative;
+  margin-bottom: 1.5rem;
+}
+
+/* Give Plotly legend/modebar room */
+.plotly-demo .modebar {
+  top: 8px;
+  right: 10px;
+}
+
+/* Control panels */
+.ml2-control-panel,
+.interactive-card .controls,
+.interactive-card .control-row {
+  margin: 1rem 0 1.25rem 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgba(120,120,120,.25);
+  border-radius: 0.75rem;
+  background: rgba(127,127,127,.06);
+}
+
+/* Callout boxes */
+.ai-box,
+.theory-box,
+.lab-box {
+  padding: 1rem 1.15rem;
+  border-radius: 0.65rem;
+  margin: 1.4rem 0 2rem 0;
+  clear: both;
+}
+
+/* Prevent the next heading from touching a box */
+.ai-box + h2,
+.theory-box + h2,
+.lab-box + h2,
+.interactive-card + h2 {
+  margin-top: 3rem;
+}
+
+.ai-box {
+  border-left: 6px solid #6f42c1;
+  background: rgba(111,66,193,.08);
+}
+
+.theory-box {
+  border-left: 6px solid #198754;
+  background: rgba(25,135,84,.08);
+}
+
+.lab-box {
+  border-left: 6px solid #0d6efd;
+  background: rgba(13,110,253,.08);
+}
+
+/* Optional: make images and plots never overflow */
+img,
+svg,
+canvas,
+iframe {
+  max-width: 100%;
+}

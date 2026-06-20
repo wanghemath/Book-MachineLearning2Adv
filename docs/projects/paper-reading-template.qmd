@@ -1,0 +1,23 @@
+---
+title: "Paper Reading Template"
+---
+
+## Citation
+
+## Research question
+
+## Model class
+
+## Mathematical assumptions
+
+## Algorithm
+
+## Experiments
+
+## Strengths
+
+## Weaknesses
+
+## What I would reproduce
+
+## Questions for discussion

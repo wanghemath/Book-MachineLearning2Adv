@@ -1,0 +1,23 @@
+---
+title: "Advanced ML Project Proposal Template"
+---
+
+## Project title
+
+## Team members
+
+## Problem and motivation
+
+## Dataset
+
+## Baseline model
+
+## Advanced method
+
+## Mathematical question
+
+## Evaluation plan
+
+## Risks and mitigation
+
+## References
